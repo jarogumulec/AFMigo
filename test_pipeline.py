@@ -9,22 +9,22 @@ import pipeline
 import project as pj
 
 REPO = Path(__file__).resolve().parent.parent
-TEST_DAY = REPO / "data" / "TEMP_test_SW"
+TEST_FOLDER = REPO / "data" / "TEMP_test_SW"
 ROI_SOURCE = REPO / "data" / "26-11-03 - Subcel det - AFM PC3 cytoskeletal targets BR1" / "roi"
 MAP = "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"
 
 
-@unittest.skipUnless((TEST_DAY / MAP).exists() and (ROI_SOURCE / MAP.replace(".jpk-force-map", ".json")).exists(),
+@unittest.skipUnless((TEST_FOLDER / MAP).exists() and (ROI_SOURCE / MAP.replace(".jpk-force-map", ".json")).exists(),
                      "test data not available")
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        day = Path(self.tmp.name)
+        folder = Path(self.tmp.name)
         try:
-            os.link(TEST_DAY / MAP, day / MAP)
+            os.link(TEST_FOLDER / MAP, folder / MAP)
         except OSError:
-            shutil.copy2(TEST_DAY / MAP, day / MAP)
-        self.project = pj.Project.create(day, jobs=1)
+            shutil.copy2(TEST_FOLDER / MAP, folder / MAP)
+        self.project = pj.Project.create(folder, jobs=1)
         self.project.settings["fit"]["models"] = ["Hertz", "Hertz_BEC"]
         self.project.set_tips([pj.Tip("test", 5.0)])
         self.project.save()
@@ -71,9 +71,9 @@ class PipelineTests(unittest.TestCase):
         self.assertGreaterEqual(whole["pixels"].sum(), summary["pixels"].sum())
 
     def test_report_files(self):
-        import day_report
+        import report
         pipeline.process(self.project, jobs=1)
-        out = day_report.export(self.project, jobs=1)
+        out = report.export(self.project, jobs=1)
         for name in ("cells.csv", "cells.xlsx", "pixels.csv", "report.html"):
             self.assertTrue((out / name).stat().st_size > 0, name)
         text = (out / "report.html").read_text(encoding="utf-8")

@@ -1,8 +1,8 @@
-"""AFM elasticity – desktop GUI for one measurement day.
+"""AFM elasticity – desktop GUI for one data set (a folder of JPK maps that belong together).
 
-Start: ``uv run python elasticity/gui_app.py [day folder]`` (or the launchers in
+Start: ``uv run python afm_gui/gui_app.py [data folder]`` (or the launchers in
 the repository root). The GUI drives the same functions as the CLI
-(``project.py``): settings and ROI are stored in ``<day>/afm_project/``.
+(``project.py``): settings and ROI are stored in ``<folder>/afm_project/``.
 """
 
 from __future__ import annotations
@@ -15,23 +15,93 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
-                               QInputDialog, QLabel, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QSpinBox, QSplitter, QTableView, QTableWidget,
-                               QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QSpinBox, QSplitter, QTableView,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-import fitting
-import day_report
 import pipeline
 import project as pj
+import report
 from gui_widgets import AnnotateTab, CurvesTab, PandasModel, run_in_background
 
 APP_NAME = "AFM elasticity"
+MANUAL = Path(__file__).resolve().parent / "manual.html"
+
+
+def splitter(orientation=Qt.Horizontal):
+    """Splitter with a visible, easy-to-grab handle (thin handles are invisible on macOS)."""
+    widget = QSplitter(orientation)
+    widget.setHandleWidth(8)
+    widget.setStyleSheet("QSplitter::handle { background: #c8c8c8; }")
+    return widget
+
+
+# --- conditions ------------------------------------------------------------------------------
+
+class ConditionDialog(QDialog):
+    """Propose conditions from file names with a live preview."""
+
+    def __init__(self, parent, files):
+        super().__init__(parent)
+        self.setWindowTitle("Guess conditions from file names")
+        self.files = files
+        self.auto = QRadioButton("Automatic: text before '-data-' without the prefix shared by all maps")
+        self.token = QRadioButton("Token: split the text before '-data-' by a separator and take token number")
+        self.regex = QRadioButton("Regular expression: first group (or the whole match) in the file name")
+        self.auto.setChecked(True)
+        self.separator = QLineEdit("_")
+        self.separator.setMaximumWidth(60)
+        self.index = QSpinBox(minimum=-10, maximum=20, value=2)
+        self.pattern = QLineEdit(r"_([^_]+)-data-")
+        token_row = QHBoxLayout()
+        token_row.addWidget(QLabel("separator"))
+        token_row.addWidget(self.separator)
+        token_row.addWidget(QLabel("token (1 = first, -1 = last)"))
+        token_row.addWidget(self.index)
+        token_row.addStretch()
+        self.preview = QTableWidget(0, 2)
+        self.preview.setHorizontalHeaderLabels(["file", "proposed condition"])
+        self.preview.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.error = QLabel()
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        for widget in (self.auto, self.token):
+            layout.addWidget(widget)
+        layout.addLayout(token_row)
+        layout.addWidget(self.regex)
+        layout.addWidget(self.pattern)
+        layout.addWidget(self.error)
+        layout.addWidget(self.preview, stretch=1)
+        layout.addWidget(buttons)
+        for widget in (self.auto, self.token, self.regex):
+            widget.toggled.connect(self.update_preview)
+        self.separator.textChanged.connect(self.update_preview)
+        self.index.valueChanged.connect(self.update_preview)
+        self.pattern.textChanged.connect(self.update_preview)
+        self.resize(820, 520)
+        self.result = {}
+        self.update_preview()
+
+    def update_preview(self):
+        mode = "auto" if self.auto.isChecked() else "token" if self.token.isChecked() else "regex"
+        try:
+            self.result = pj.propose_conditions(self.files, mode, self.separator.text(), self.index.value(),
+                                                self.pattern.text())
+            self.error.setText("")
+        except Exception as exc:  # invalid regular expression or empty separator
+            self.error.setText(f"<span style='color:#b00'>{exc}</span>")
+            return
+        self.preview.setRowCount(len(self.result))
+        for row, (file, name) in enumerate(self.result.items()):
+            self.preview.setItem(row, 0, QTableWidgetItem(file))
+            self.preview.setItem(row, 1, QTableWidgetItem(name))
 
 
 # --- tips ------------------------------------------------------------------------------------
 
 class TipsTab(QWidget):
-
     def __init__(self, on_change):
         super().__init__()
         self.project = None
@@ -52,9 +122,11 @@ class TipsTab(QWidget):
             buttons.addWidget(button)
         buttons.addStretch()
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Tips used this day. Leave the time range empty for a single tip; with several tips "
-                                "set the range so that each map falls into exactly one. Spring constant and "
-                                "sensitivity are read from each JPK file."))
+        note = QLabel("Tips used for these maps (sphere radius from the box). Leave the time range empty for a "
+                      "single tip; with several tips set the ranges so that each map falls into exactly one "
+                      "(format 2026-11-03T12:30). Spring constant and sensitivity are read from each JPK file.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
         layout.addLayout(buttons)
         layout.addWidget(self.table, stretch=1)
         layout.addWidget(QLabel("Assignment of maps to tips (by the time stamp in the JPK file):"))
@@ -136,6 +208,7 @@ class SettingsTab(QWidget):
         super().__init__()
         self.project = None
         self.on_change = on_change
+        self.preset = QComboBox()
         self.segment = QComboBox()
         self.segment.addItems(["approach", "retract"])
         self.models = {m: QCheckBox(m) for m in pj.MODELS}
@@ -155,6 +228,17 @@ class SettingsTab(QWidget):
         self.min_pixels = QSpinBox(minimum=1, maximum=1000)
         self.depth = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.05)
         self.hash_label = QLabel()
+        self.hash_label.setWordWrap(True)
+
+        preset_box = QGroupBox("Presets (stored on this computer)")
+        preset_row = QHBoxLayout(preset_box)
+        preset_row.addWidget(self.preset, stretch=1)
+        for label, slot in (("Load into form", self.load_preset), ("Save form as preset…", self.save_preset),
+                            ("Delete preset", self.delete_preset), ("Copy from another project…", self.copy_project)):
+            button = QPushButton(label)
+            button.clicked.connect(slot)
+            preset_row.addWidget(button)
+
         fit_box = QGroupBox("Fit (changes require processing; results go to a new folder)")
         form = QFormLayout(fit_box)
         form.addRow("Segment", self.segment)
@@ -174,25 +258,31 @@ class SettingsTab(QWidget):
         eform.addRow("Max RMSE / noise for a good fit", self.rmse)
         eform.addRow("Min pixels per cell", self.min_pixels)
         eform.addRow("Reference depth for h_min (µm)", self.depth)
-        presets = QHBoxLayout()
-        for label, slot in (("Preset: this repository (default)", self.preset_default),
-                            ("Preset: AtomicJ-like (withdraw, JKR, grid, L2)", self.preset_atomicj)):
-            button = QPushButton(label)
-            button.clicked.connect(slot)
-            presets.addWidget(button)
-        save = QPushButton("Save settings")
+        save = QPushButton("Save settings to project")
         save.clicked.connect(self.save)
+        help_label = QLabel("Help > Manual explains every setting and the mathematics behind it.")
         layout = QVBoxLayout(self)
-        layout.addLayout(presets)
+        layout.addWidget(preset_box)
         layout.addWidget(fit_box)
         layout.addWidget(eval_box)
         layout.addWidget(self.hash_label)
         layout.addWidget(save)
+        layout.addWidget(help_label)
         layout.addStretch()
+
+    def refresh_presets(self, select=None):
+        self.preset.clear()
+        self.preset.addItems(list(pj.load_presets()))
+        if select:
+            self.preset.setCurrentText(select)
 
     def show_project(self, project):
         self.project = project
-        fit, evaluation = project.settings["fit"], project.settings["evaluation"]
+        self.refresh_presets()
+        self.fill(project.settings)
+
+    def fill(self, settings):
+        fit, evaluation = settings["fit"], settings["evaluation"]
         self.segment.setCurrentText(fit["segment"])
         for model, box in self.models.items():
             box.setChecked(model in fit["models"])
@@ -208,6 +298,19 @@ class SettingsTab(QWidget):
         self.depth.setValue(evaluation["reference_depth_um"])
         self.update_hash()
 
+    def form(self):
+        """Settings currently shown in the form (fit and evaluation parts)."""
+        fit = dict(self.project.settings["fit"])
+        evaluation = dict(self.project.settings["evaluation"])
+        fit.update(segment=self.segment.currentText(), models=[m for m, b in self.models.items() if b.isChecked()],
+                   contact_method=self.contact.currentText(), baseline_degree=int(self.degree.currentText()),
+                   loss=self.loss.currentText(),
+                   contact_window_um=[self.window_before.value(), self.window_after.value()])
+        evaluation.update(area=self.area.currentText(), primary_model=self.primary.currentText(),
+                          rmse_noise_max=self.rmse.value(), min_cell_pixels=self.min_pixels.value(),
+                          reference_depth_um=self.depth.value())
+        return {"fit": fit, "evaluation": evaluation}
+
     def update_hash(self):
         try:
             run = pipeline.run_dir(self.project)
@@ -216,37 +319,54 @@ class SettingsTab(QWidget):
         except Exception as exc:  # e.g. tip assignment incomplete
             self.hash_label.setText(f"Results folder: unavailable ({exc})")
 
-    def preset_default(self):
-        for widget, value in ((self.segment, "approach"), (self.contact, "crossing"), (self.degree, "2"),
-                              (self.loss, "soft_l1"), (self.primary, "Hertz_BEC"), (self.area, "thick_zone")):
-            widget.setCurrentText(value)
-        for model, box in self.models.items():
-            box.setChecked(True)
-        self.window_before.setValue(1.5)
-        self.window_after.setValue(0.3)
+    def load_preset(self):
+        name = self.preset.currentText()
+        presets = pj.load_presets()
+        if name in presets:
+            self.fill({"fit": {**self.project.settings["fit"], **presets[name]["fit"]},
+                       "evaluation": {**self.project.settings["evaluation"], **presets[name]["evaluation"]}})
+            self.hash_label.setText(f"Loaded preset {name!r} into the form; press Save settings to use it.")
 
-    def preset_atomicj(self):
-        for widget, value in ((self.segment, "retract"), (self.contact, "grid"), (self.degree, "2"),
-                              (self.loss, "linear"), (self.primary, "JKR"), (self.area, "whole_cell")):
-            widget.setCurrentText(value)
-        for model, box in self.models.items():
-            box.setChecked(model in ("JKR", "Hertz_BEC"))
+    def save_preset(self):
+        name, ok = QInputDialog.getText(self, "Save preset", "Preset name:")
+        if not ok:
+            return
+        try:
+            pj.save_preset(name, self.form())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Presets", str(exc))
+            return
+        self.refresh_presets(select=name.strip())
+
+    def delete_preset(self):
+        name = self.preset.currentText()
+        try:
+            pj.delete_preset(name)
+        except (ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Presets", str(exc))
+            return
+        self.refresh_presets()
+
+    def copy_project(self):
+        folder = QFileDialog.getExistingDirectory(self, "Copy settings from the project in folder")
+        if not folder:
+            return
+        try:
+            other = pj.Project.open(folder)
+        except (FileNotFoundError, ValueError) as exc:
+            QMessageBox.warning(self, "Copy settings", str(exc))
+            return
+        self.fill({"fit": other.settings["fit"], "evaluation": other.settings["evaluation"]})
+        self.hash_label.setText(f"Copied settings of {other.root.parent.name} into the form; press Save settings "
+                                f"to use them.")
 
     def save(self):
-        fit, evaluation = self.project.settings["fit"], self.project.settings["evaluation"]
-        backup = {"fit": dict(fit), "evaluation": dict(evaluation)}
-        fit.update(segment=self.segment.currentText(), models=[m for m, b in self.models.items() if b.isChecked()],
-                   contact_method=self.contact.currentText(), baseline_degree=int(self.degree.currentText()),
-                   loss=self.loss.currentText(),
-                   contact_window_um=[self.window_before.value(), self.window_after.value()])
-        evaluation.update(area=self.area.currentText(), primary_model=self.primary.currentText(),
-                          rmse_noise_max=self.rmse.value(), min_cell_pixels=self.min_pixels.value(),
-                          reference_depth_um=self.depth.value())
+        backup = {"fit": dict(self.project.settings["fit"]), "evaluation": dict(self.project.settings["evaluation"])}
+        pj.apply_preset(self.project, self.form())
         try:
             self.project.save()
         except ValueError as exc:
-            fit.clear(), fit.update(backup["fit"])
-            evaluation.clear(), evaluation.update(backup["evaluation"])
+            pj.apply_preset(self.project, backup)
             QMessageBox.warning(self, "Settings", str(exc))
             return
         self.update_hash()
@@ -271,7 +391,6 @@ class RunTab(QWidget):
         self.summary = QTableView()
         self.summary_model = PandasModel()
         self.summary.setModel(self.summary_model)
-        self.summary.setSortingEnabled(False)
         buttons = QHBoxLayout()
         for widget in (self.process_button, self.force, self.report_button, self.open_button):
             buttons.addWidget(widget)
@@ -338,7 +457,7 @@ class RunTab(QWidget):
             self.log.appendPlainText("ERROR: " + message)
             QMessageBox.critical(self, "Report", message.split("\n")[0])
 
-        run_in_background(day_report.export, self.window.project, on_done=done, on_error=failed,
+        run_in_background(report.export, self.window.project, on_done=done, on_error=failed,
                           on_progress=self.on_progress)
 
     def open_report(self):
@@ -362,12 +481,12 @@ class RunTab(QWidget):
 # --- main window -----------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
-    MAP_COLUMNS = ["time", "condition", "control", "tip", "setpoint (nN)", "speed (µm/s)", "ROI", "status", "file"]
+    MAP_COLUMNS = ["time", "file", "condition", "control", "tip", "setpoint (nN)", "speed (µm/s)", "ROI", "status"]
+    FILE, CONDITION = 1, 2
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_NAME)
-        self.resize(1500, 900)
         self.project = None
         self.results = None
         self.map_cache = {}
@@ -375,8 +494,9 @@ class MainWindow(QMainWindow):
         self.maps = QTableWidget(0, len(self.MAP_COLUMNS))
         self.maps.setHorizontalHeaderLabels(self.MAP_COLUMNS)
         self.maps.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.maps.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.maps.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.maps.verticalHeader().setVisible(False)
+        self.maps.setMinimumWidth(160)
         self.control = QComboBox()
         self.annotate = AnnotateTab()
         self.curves = CurvesTab()
@@ -384,35 +504,68 @@ class MainWindow(QMainWindow):
         self.settings = SettingsTab(self.project_changed)
         self.run = RunTab(self)
         self.tabs = QTabWidget()
-        for widget, name in ((self.annotate, "Annotate"), (self.curves, "Curves"), (self.tips, "Tips"),
-                             (self.settings, "Settings"), (self.run, "Run / Report")):
-            self.tabs.addTab(widget, name)
+        self.tabs.setMinimumWidth(300)
+        for widget, name in ((self.tips, "Tips"), (self.annotate, "Annotate"), (self.settings, "Settings"),
+                             (self.run, "Run / Report"), (self.curves, "Curves")):
+            # Scroll area: a tab never forces a minimum window width; narrow windows scroll instead.
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(widget)
+            self.tabs.addTab(scroll, name)
         left = QWidget()
         left_layout = QVBoxLayout(left)
         control_row = QHBoxLayout()
-        control_row.addWidget(QLabel("Control condition:"))
+        control_row.addWidget(QLabel("Control:"))
         control_row.addWidget(self.control, stretch=1)
+        condition_row = QVBoxLayout()
+        for label, slot in (("Set condition of selected…", self.set_selected_condition),
+                            ("Guess conditions…", self.guess_conditions)):
+            button = QPushButton(label)
+            button.clicked.connect(slot)
+            condition_row.addWidget(button)
         left_layout.addLayout(control_row)
+        left_layout.addLayout(condition_row)
         left_layout.addWidget(self.maps)
-        left_layout.addWidget(QLabel("Double-click a condition to rename it for that map."))
-        splitter = QSplitter()
-        splitter.addWidget(left)
-        splitter.addWidget(self.tabs)
-        splitter.setSizes([560, 940])
-        self.setCentralWidget(splitter)
+        hint = QLabel("Double-click a condition to rename it; select several rows (Shift/Ctrl/Cmd) to set them "
+                      "together. Drag the grey bar to resize this panel.")
+        hint.setWordWrap(True)
+        left_layout.addWidget(hint)
+        main = splitter()
+        main.addWidget(left)
+        main.addWidget(self.tabs)
+        main.setStretchFactor(0, 0)
+        main.setStretchFactor(1, 1)
+        main.setSizes([480, 920])
+        left.setMinimumWidth(150)
+        self.setCentralWidget(main)
         self.status = self.statusBar()
-        open_action = QAction("Open day folder…", self, shortcut=QKeySequence.Open, triggered=self.open_dialog)
-        self.menuBar().addMenu("File").addAction(open_action)
-        self.maps.itemSelectionChanged.connect(self.map_selected)
+        file_menu = self.menuBar().addMenu("File")
+        file_menu.addAction(QAction("Open data folder…", self, shortcut=QKeySequence.Open, triggered=self.open_dialog))
+        help_menu = self.menuBar().addMenu("Help")
+        help_menu.addAction(QAction("Manual", self, shortcut=QKeySequence.HelpContents, triggered=self.open_manual))
+        help_menu.addAction(QAction("About", self, triggered=self.about))
+        self.maps.currentCellChanged.connect(self.current_changed)
         self.maps.itemChanged.connect(self.map_edited)
         self.control.currentTextChanged.connect(self.control_changed)
         self.annotate.saved.connect(self.roi_saved)
         self.tabs.setEnabled(False)
         self._filling = False
 
+    def show_tab(self, widget):
+        for index in range(self.tabs.count()):
+            if self.tabs.widget(index).widget() is widget:
+                self.tabs.setCurrentIndex(index)
+
+    # help
+    def open_manual(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(MANUAL)))
+
+    def about(self):
+        QMessageBox.about(self, APP_NAME, f"{APP_NAME} {pipeline.code_version()}\nProject format {pj.SCHEMA_VERSION}")
+
     # project
     def open_dialog(self):
-        folder = QFileDialog.getExistingDirectory(self, "Open day folder (with .jpk-force-map files)")
+        folder = QFileDialog.getExistingDirectory(self, "Open data folder (with .jpk-force-map files)")
         if folder:
             self.open_folder(folder)
 
@@ -434,7 +587,7 @@ class MainWindow(QMainWindow):
         def done(project):
             QApplication.restoreOverrideCursor()
             self.set_project(project)
-            self.tabs.setCurrentWidget(self.tips)
+            self.show_tab(self.tips)
             QMessageBox.information(self, APP_NAME, "Project created. Enter the tip (radius from the box) "
                                                     "and check the conditions of the maps.")
 
@@ -470,9 +623,13 @@ class MainWindow(QMainWindow):
         if self.current_file and self.current_file in self.map_cache:
             self.curves.show_map(self.project, self.map_cache[self.current_file], self.results)
 
+    def file_at(self, row):
+        return self.maps.item(row, self.FILE).text()
+
     def fill_maps(self):
         project = self.project
         self._filling = True
+        self.maps.blockSignals(True)
         maps = project.maps()
         try:
             tips = project.tip_assignment().set_index("file")
@@ -487,35 +644,67 @@ class MainWindow(QMainWindow):
             annotated = item.file not in unannotated
             status = "no ROI" if not annotated else ("to process" if item.file in pending else "fitted")
             tip = tips["tip"].get(item.file) if item.file in tips.index else None
-            values = [f"{item.acquired:%H:%M}", item.condition, "yes" if item.control else "", tip or "– none –",
-                      f"{item.setpoint_nn:.2f}", f"{item.speed_approach_um_s:.0f}", "yes" if annotated else "",
-                      status, item.file]
+            values = [f"{item.acquired:%H:%M}", item.file, item.condition, "yes" if item.control else "",
+                      tip or "– none –", f"{item.setpoint_nn:.2f}", f"{item.speed_approach_um_s:.0f}",
+                      "yes" if annotated else "", status]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
-                if column != 1:
+                if column != self.CONDITION:
                     cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                 self.maps.setItem(row, column, cell)
+            if item.file == self.current_file:
+                self.maps.setCurrentCell(row, 0)
         self.maps.resizeColumnsToContents()
+        self.maps.horizontalHeader().setSectionResizeMode(self.FILE, QHeaderView.Interactive)
+        self.maps.setColumnWidth(self.FILE, min(self.maps.columnWidth(self.FILE), 260))
         conditions = sorted(set(maps["condition"]))
         self.control.blockSignals(True)
         self.control.clear()
         self.control.addItems(["– none –"] + conditions)
         self.control.setCurrentText(project.settings["control"] or "– none –")
         self.control.blockSignals(False)
+        self.maps.blockSignals(False)
         self._filling = False
-        if self.current_file:
-            for row in range(self.maps.rowCount()):
-                if self.maps.item(row, len(self.MAP_COLUMNS) - 1).text() == self.current_file:
-                    self.maps.blockSignals(True)
-                    self.maps.selectRow(row)
-                    self.maps.blockSignals(False)
+
+    def selected_files(self):
+        return [self.file_at(r) for r in sorted({i.row() for i in self.maps.selectedIndexes()})]
+
+    def set_selected_condition(self):
+        files = self.selected_files()
+        if not files:
+            QMessageBox.information(self, APP_NAME, "Select one or more maps first.")
+            return
+        conditions = sorted(set(self.project.settings["maps"].values()))
+        name, ok = QInputDialog.getItem(self, "Set condition", f"Condition for {len(files)} map(s):", conditions,
+                                        0, True)
+        if ok and name.strip():
+            for file in files:
+                self.project.set_condition(file, name)
+            self.project.save()
+            self.project_changed()
+
+    def guess_conditions(self):
+        files = list(self.project.settings["maps"])
+        dialog = ConditionDialog(self, files)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        selected = self.selected_files()
+        target = selected if len(selected) > 1 else files
+        for file in target:
+            self.project.set_condition(file, dialog.result[file])
+        if self.project.settings["control"] not in set(self.project.settings["maps"].values()):
+            self.project.settings["control"] = pj.propose_control(set(self.project.settings["maps"].values()))
+        self.project.save()
+        self.project_changed()
 
     def map_edited(self, item):
-        if self._filling or item.column() != 1:
+        if self._filling or item.column() != self.CONDITION:
             return
-        file = self.maps.item(item.row(), len(self.MAP_COLUMNS) - 1).text()
+        file = self.file_at(item.row())
         try:
             self.project.set_condition(file, item.text())
+            if self.project.settings["control"] not in set(self.project.settings["maps"].values()):
+                self.project.settings["control"] = None
             self.project.save()
         except ValueError as exc:
             QMessageBox.warning(self, APP_NAME, str(exc))
@@ -529,11 +718,10 @@ class MainWindow(QMainWindow):
         self.fill_maps()
         self.results_changed()
 
-    def map_selected(self):
-        rows = {index.row() for index in self.maps.selectedIndexes()}
-        if not rows:
+    def current_changed(self, row, column, previous_row, previous_column):
+        if self._filling or row < 0 or self.maps.item(row, self.FILE) is None:
             return
-        file = self.maps.item(rows.pop(), len(self.MAP_COLUMNS) - 1).text()
+        file = self.file_at(row)
         if file == self.current_file:
             return
         if self.annotate.dirty and QMessageBox.question(
@@ -577,6 +765,10 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     window = MainWindow()
+    # Size from the available screen (macOS reports logical points, e.g. 1440 x 900 on a 2560 x 1600 display).
+    screen = app.primaryScreen().availableGeometry()
+    window.resize(int(min(1500, screen.width() * 0.95)), int(min(950, screen.height() * 0.92)))
+    window.move(screen.left() + (screen.width() - window.width()) // 2, screen.top() + 10)
     window.show()
     if len(sys.argv) > 1:
         window.open_folder(sys.argv[1])

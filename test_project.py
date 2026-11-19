@@ -10,7 +10,7 @@ import pandas as pd
 
 import project as pj
 
-TEST_DAY = Path(__file__).resolve().parent.parent / "data" / "TEMP_test_SW"
+TEST_FOLDER = Path(__file__).resolve().parent.parent / "data" / "TEMP_test_SW"
 
 
 def fake_project(tmp, files, acquired, springs=None):
@@ -41,6 +41,42 @@ class ConditionTests(unittest.TestCase):
         self.assertEqual(pj.propose_control({"DMSO", "CytD"}), "DMSO")
         self.assertIsNone(pj.propose_control({"DMSO", "CTRL"}))
         self.assertIsNone(pj.propose_control({"A", "B"}))
+
+
+class ConditionModeTests(unittest.TestCase):
+    FILES = ["PC3_Bleb_10uM-data-2026.11.03-14.07.16.078.jpk-force-map",
+             "PC3_DMSO_0uM-data-2026.11.03-17.07.43.420.jpk-force-map"]
+
+    def test_token_and_regex_modes(self):
+        self.assertEqual(list(pj.propose_conditions(self.FILES, "token", "_", 2).values()), ["Bleb", "DMSO"])
+        self.assertEqual(list(pj.propose_conditions(self.FILES, "token", "_", -1).values()), ["10uM", "0uM"])
+        self.assertEqual(list(pj.propose_conditions(self.FILES, "regex", pattern=r"_([^_]+)-data-").values()),
+                         ["10uM", "0uM"])
+        # Out-of-range token or no match keeps the full name before '-data-'.
+        self.assertEqual(list(pj.propose_conditions(self.FILES, "token", "_", 9).values()),
+                         ["PC3_Bleb_10uM", "PC3_DMSO_0uM"])
+        with self.assertRaises(ValueError):
+            pj.propose_conditions(self.FILES, "token", "", 1)
+
+
+class PresetTests(unittest.TestCase):
+    def test_builtin_and_user_presets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.json"
+            presets = pj.load_presets(path)
+            self.assertIn(pj.RECOMMENDED, presets)
+            self.assertEqual(presets[pj.RECOMMENDED]["fit"]["contact_method"], "crossing")
+            self.assertEqual(presets[pj.ATOMICJ_LIKE]["fit"]["segment"], "retract")
+            settings = json.loads(json.dumps(pj.DEFAULT_SETTINGS))
+            settings["fit"]["baseline_degree"] = 3
+            pj.save_preset("mine", settings, path)
+            self.assertEqual(pj.load_presets(path)["mine"]["fit"]["baseline_degree"], 3)
+            with self.assertRaises(ValueError):
+                pj.save_preset(pj.RECOMMENDED, settings, path)
+            with self.assertRaises(ValueError):
+                pj.delete_preset(pj.RECOMMENDED, path)
+            pj.delete_preset("mine", path)
+            self.assertNotIn("mine", pj.load_presets(path))
 
 
 class TipTests(unittest.TestCase):
@@ -135,18 +171,18 @@ class SettingsTests(unittest.TestCase):
                 project.save()
 
 
-@unittest.skipUnless(TEST_DAY.is_dir(), "test data folder not available")
-class RealDayTests(unittest.TestCase):
-    def test_create_project_on_test_day(self):
+@unittest.skipUnless(TEST_FOLDER.is_dir(), "test data folder not available")
+class RealFolderTests(unittest.TestCase):
+    def test_create_project_on_test_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for path in TEST_DAY.glob("*.jpk-force-map"):
+            for path in TEST_FOLDER.glob("*.jpk-force-map"):
                 try:
                     os.link(path, Path(tmp) / path.name)
                 except OSError:
                     shutil.copy2(path, Path(tmp) / path.name)
             project = pj.Project.create(tmp)
             maps = project.maps()
-            self.assertEqual(len(maps), len(list(TEST_DAY.glob("*.jpk-force-map"))))
+            self.assertEqual(len(maps), len(list(TEST_FOLDER.glob("*.jpk-force-map"))))
             self.assertEqual(set(maps["condition"]), {"Blebistan", "cyt-D", "DMSO"})
             self.assertEqual(project.settings["control"], "DMSO")
             self.assertTrue(maps["acquired"].is_monotonic_increasing)

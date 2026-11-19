@@ -1,4 +1,4 @@
-"""Processing and evaluation of a project (one measurement day).
+"""Processing and evaluation of a project (one data set).
 
 Results are written to ``afm_project/results/<fit hash>/<segment>/<model>/<map>.csv``
 with ``run.json`` recording the code version, the fit settings, the tip per map

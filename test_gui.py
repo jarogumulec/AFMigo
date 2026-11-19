@@ -18,11 +18,11 @@ import pipeline
 import project as pj
 
 REPO = Path(__file__).resolve().parent.parent
-TEST_DAY = REPO / "data" / "TEMP_test_SW"
+TEST_FOLDER = REPO / "data" / "TEMP_test_SW"
 MAP = "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"
 
 
-@unittest.skipUnless(QApplication is not None and (TEST_DAY / MAP).exists(), "PySide6 or test data not available")
+@unittest.skipUnless(QApplication is not None and (TEST_FOLDER / MAP).exists(), "PySide6 or test data not available")
 class GuiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -43,9 +43,9 @@ class GuiTests(unittest.TestCase):
         import gui_app
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             try:
-                os.link(TEST_DAY / MAP, Path(tmp) / MAP)
+                os.link(TEST_FOLDER / MAP, Path(tmp) / MAP)
             except OSError:
-                shutil.copy2(TEST_DAY / MAP, Path(tmp) / MAP)
+                shutil.copy2(TEST_FOLDER / MAP, Path(tmp) / MAP)
             project = pj.Project.create(tmp, jobs=1)
             project.settings["fit"]["models"] = ["Hertz_BEC"]
             project.set_tips([pj.Tip("test", 5.0)])

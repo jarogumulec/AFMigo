@@ -1,4 +1,4 @@
-"""Exports (CSV, XLSX) and a self-contained HTML report for one measurement day."""
+"""Exports (CSV, XLSX) and a self-contained HTML report for one data set."""
 
 from __future__ import annotations
 
@@ -169,9 +169,9 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
         return "".join(f"<tr><td>{html.escape(str(k))}</td><td>{html.escape(json.dumps(v))}</td></tr>"
                        for k, v in d.items())
 
-    day = project.root.parent.name
+    dataset = project.root.parent.name
     body = [
-        f"<h1>AFM elasticity – {html.escape(day)}</h1>",
+        f"<h1>AFM elasticity – {html.escape(dataset)}</h1>",
         f"<p>Generated {datetime.now():%Y-%m-%d %H:%M}, code {html.escape(pipeline.code_version())}, "
         f"results {project.fit_hash()}. Unit of a box-plot point: cell (median of its kept pixels). "
         f"Exclusions are decided on {primary} and apply to all models. Area: {evaluation['area']}; "
@@ -191,7 +191,7 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
     style = ("body{font-family:sans-serif;max-width:1400px;margin:auto;font-size:13px}"
              "table.t{border-collapse:collapse;margin:8px 0}table.t td,table.t th{padding:2px 8px;"
              "border-bottom:1px solid #ddd;text-align:right}img{margin:4px;max-width:100%}")
-    (out / "report.html").write_text(f"<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(day)}"
+    (out / "report.html").write_text(f"<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(dataset)}"
                                      f"</title><style>{style}</style></head><body>{''.join(body)}</body></html>",
                                      encoding="utf-8")
     return out

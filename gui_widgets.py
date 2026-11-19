@@ -9,13 +9,13 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.colors import Normalize, PowerNorm
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QRunnable, Qt, QThreadPool, Signal, Slot
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSplitter,
-                               QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                               QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget)
 
 import fitting
 import pipeline
@@ -106,17 +106,38 @@ class PandasModel(QAbstractTableModel):
 
 
 class Canvas(QWidget):
-    """Matplotlib figure with the standard navigation toolbar."""
+    """Matplotlib figure with a "Save figure…" button.
 
-    def __init__(self, figsize=(6, 5)):
+    ``name_hint()`` returns (folder, file name without suffix) proposed in the save
+    dialog, e.g. (afm_project/report/figures, "<map>_modulus_Hertz_BEC").
+    """
+
+    def __init__(self, figsize=(5, 4), name_hint=None):
         super().__init__()
         self.figure = Figure(figsize=figsize, constrained_layout=True)
         self.canvas = FigureCanvasQTAgg(self.figure)
         self.canvas.setFocusPolicy(Qt.StrongFocus)
+        self.canvas.setMinimumSize(200, 180)
+        self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.name_hint = name_hint
+        save = QPushButton("Save figure…")
+        save.clicked.connect(self.save)
+        top = QHBoxLayout()
+        top.addStretch()
+        top.addWidget(save)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(NavigationToolbar2QT(self.canvas, self))
+        layout.addLayout(top)
         layout.addWidget(self.canvas)
+
+    def save(self):
+        folder, name = self.name_hint() if self.name_hint else (Path.home(), "figure")
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        path, _ = QFileDialog.getSaveFileName(self, "Save figure", str(folder / f"{name}.png"),
+                                              "PNG (*.png);;PDF (*.pdf);;SVG (*.svg)")
+        if path:
+            self.figure.savefig(path, dpi=200, bbox_inches="tight")
 
 
 def draw_map(ax, values, info, cmap="viridis", norm=None, label="", cells=None, colorbar=True):
@@ -150,7 +171,7 @@ class AnnotateTab(QWidget):
         self.map_data = None
         self.cells = []
         self.selector = None
-        self.canvas = Canvas((7, 6))
+        self.canvas = Canvas((6, 5), name_hint=self.figure_name)
         self.status = QLabel("Select a map on the left.")
         self.save_button = QPushButton("Save ROI")
         self.undo_button = QPushButton("Remove last cell")
@@ -167,6 +188,11 @@ class AnnotateTab(QWidget):
         self.undo_button.clicked.connect(self.undo)
         self.clear_button.clicked.connect(self.clear)
         self.dirty = False
+
+    def figure_name(self):
+        stem = Path(self.map_data["file"]).stem if self.map_data else "map"
+        folder = self.project.report_dir / "figures" if self.project else Path.home()
+        return folder, f"{stem.replace('.jpk-force-map', '')}_height_ROI"
 
     def show_map(self, project, map_data):
         self.project, self.map_data = project, map_data
@@ -249,8 +275,8 @@ class CurvesTab(QWidget):
         self.map_data = None
         self.results = None
         self.pixel = None
-        self.map_canvas = Canvas((5.5, 5))
-        self.curve_canvas = Canvas((7, 5))
+        self.map_canvas = Canvas((4.5, 4), name_hint=self.map_figure_name)
+        self.curve_canvas = Canvas((5.5, 4), name_hint=self.curve_figure_name)
         self.view = QComboBox()
         self.view.addItems(["modulus (primary model)", "height", "local thickness h"])
         self.show_other = QCheckBox("show other segment")
@@ -279,6 +305,20 @@ class CurvesTab(QWidget):
         self.exclude_button.clicked.connect(self.toggle_exclusion)
         self.map_canvas.canvas.mpl_connect("button_press_event", self.on_click)
         self.fit_result = None
+
+    def _stem(self):
+        return Path(self.map_data["file"]).name.replace(".jpk-force-map", "") if self.map_data else "map"
+
+    def _figures(self):
+        return self.project.report_dir / "figures" if self.project else Path.home()
+
+    def map_figure_name(self):
+        view = ["modulus_" + self.project.settings["evaluation"]["primary_model"], "height", "thickness"]
+        return self._figures(), f"{self._stem()}_{view[self.view.currentIndex()]}"
+
+    def curve_figure_name(self):
+        segment = self.project.settings["fit"]["segment"] if self.project else "curve"
+        return self._figures(), f"{self._stem()}_pixel{self.pixel}_{segment}_fits"
 
     def show_map(self, project, map_data, results):
         self.project, self.map_data, self.results = project, map_data, results
@@ -321,6 +361,14 @@ class CurvesTab(QWidget):
                      self.map_data["cells"])
             if choice != 1:
                 ax.set_title("No results for this map yet: run processing", fontsize=9)
+        if not rows.empty and "thick_zone" in rows:
+            zone = np.zeros(shape)
+            inside = rows.loc[rows["thick_zone"].fillna(False).astype(bool)]
+            zone[inside["grid_y"].astype(int), inside["grid_x"].astype(int)] = 1
+            if zone.min() < 0.5 < zone.max():
+                xs = (np.arange(info["nx"]) + 0.5) * info["size_x_um"] / info["nx"]
+                ys = (np.arange(info["ny"]) + 0.5) * info["size_y_um"] / info["ny"]
+                ax.contour(xs, ys, zone, levels=[0.5], colors=["white"], linestyles="--", linewidths=1)
         for category, (marker, color) in EXCLUSION_MARKERS.items():
             chosen = rows.loc[rows["exclusion"] == category] if not rows.empty else rows
             if len(chosen):
@@ -339,8 +387,6 @@ class CurvesTab(QWidget):
     def on_click(self, event):
         if event.inaxes is None or self.map_data is None or event.button != 1:
             return
-        if self.map_canvas.canvas.toolbar is not None and getattr(self.map_canvas.canvas.toolbar, "mode", ""):
-            return  # zoom/pan active
         info = self.map_data["info"]
         x = int(event.xdata / info["size_x_um"] * info["nx"])
         y = int(event.ydata / info["size_y_um"] * info["ny"])

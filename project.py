@@ -1,11 +1,11 @@
-"""Project layer for one measurement day: settings, maps, conditions and tips.
+"""Project layer for one data set (maps that belong together): settings, maps, conditions and tips.
 
-A project lives in ``<day folder>/afm_project/`` next to the raw JPK maps; all
-paths inside are relative, so the whole day folder can be copied between a
+A project lives in ``<data folder>/afm_project/`` next to the raw JPK maps; all
+paths inside are relative, so the whole data folder can be copied between a
 local disk and the network drive. Layout::
 
-    <day>/                       raw *.jpk-force-map, never modified
-    <day>/afm_project/
+    <folder>/                    raw *.jpk-force-map, never modified
+    <folder>/afm_project/
         project.json             settings (this module)
         maps.csv                 metadata scanned from the JPK files
         roi/<map stem>.json      hand-drawn cell polygons (human input)
@@ -104,8 +104,8 @@ def _parse_time(value):
 
 # --- settings file ---------------------------------------------------------------------------
 
-def project_root(day_dir) -> Path:
-    return Path(day_dir) / PROJECT_DIR
+def project_root(folder) -> Path:
+    return Path(folder) / PROJECT_DIR
 
 
 def _write_json(path: Path, data):
@@ -128,7 +128,7 @@ def _merge_defaults(settings, defaults=DEFAULT_SETTINGS):
 
 
 class Project:
-    """One measurement day. Construct with ``Project.create`` or ``Project.open``."""
+    """One data set. Construct with ``Project.create`` or ``Project.open``."""
 
     def __init__(self, root: Path, settings: dict):
         self.root = Path(root)
@@ -153,11 +153,11 @@ class Project:
 
     # lifecycle
     @classmethod
-    def create(cls, day_dir, jobs=None):
-        day_dir = Path(day_dir)
-        if not any(day_dir.glob("*.jpk-force-map")):
-            raise FileNotFoundError(f"No JPK force maps in {day_dir}")
-        root = project_root(day_dir)
+    def create(cls, folder, jobs=None):
+        folder = Path(folder)
+        if not any(folder.glob("*.jpk-force-map")):
+            raise FileNotFoundError(f"No JPK force maps in {folder}")
+        root = project_root(folder)
         if (root / SETTINGS_FILE).exists():
             raise FileExistsError(f"Project already exists: {root}")
         project = cls(root, copy.deepcopy(DEFAULT_SETTINGS))
@@ -170,7 +170,7 @@ class Project:
 
     @classmethod
     def open(cls, path):
-        """Open from the day folder or from the afm_project folder."""
+        """Open from the data folder or from the afm_project folder."""
         path = Path(path)
         root = path if (path / SETTINGS_FILE).exists() else project_root(path)
         settings_path = root / SETTINGS_FILE
@@ -212,7 +212,7 @@ class Project:
 
     # maps
     def scan(self, jobs=None) -> pd.DataFrame:
-        """Read metadata of all maps in the day folder (parallel) and store maps.csv."""
+        """Read metadata of all maps in the data folder (parallel) and store maps.csv."""
         files = sorted(self.raw_dir.glob("*.jpk-force-map"))
         if not files:
             raise FileNotFoundError(f"No JPK force maps in {self.raw_dir}")
@@ -331,16 +331,49 @@ def read_map_metadata(path) -> dict:
     }
 
 
-def propose_conditions(files) -> dict:
-    """Condition per map from the file name: the part before '-data-' without the
-    prefix shared by all maps (typically the cell line), e.g. PC3_DMSO-data-... -> DMSO."""
-    stems = [re.split(r"-data-", Path(f).name, maxsplit=1)[0] for f in files]
-    prefix = os.path.commonprefix(stems)
-    prefix = prefix[:prefix.rfind("_") + 1] if "_" in prefix else ""
+CONDITION_MODES = ("auto", "token", "regex")
+
+
+def _stem(file) -> str:
+    """File name without the JPK suffix ('-data-<timestamp>.jpk-force-map' or '.jpk-force-map')."""
+    name = Path(file).name
+    return re.split(r"-data-", name, maxsplit=1)[0] if "-data-" in name else name.replace(".jpk-force-map", "")
+
+
+def propose_conditions(files, mode="auto", separator="_", index=1, pattern="") -> dict:
+    """Propose a condition per map from its file name.
+
+    ``auto``: the part before '-data-' without the prefix shared by all maps
+    (cut at the last '_'), e.g. PC3_DMSO-data-... -> DMSO.
+    ``token``: split the part before '-data-' by ``separator`` and take token
+    ``index`` (1 = first, -1 = last), e.g. 'PC3_DMSO_10uM', '_', 2 -> DMSO.
+    ``regex``: the first group of ``pattern`` searched in the whole file name
+    (or the whole match if the pattern has no group), e.g. r'_(\\w+?)-data'.
+    Maps where nothing matches keep their full name before '-data-'.
+    """
+    if mode not in CONDITION_MODES:
+        raise ValueError(f"Unknown mode: {mode}")
+    stems = [_stem(f) for f in files]
     names = {}
-    for file, stem in zip(files, stems):
-        name = stem[len(prefix):] if len(stems) > 1 else stem
-        names[Path(file).name] = name.strip("_- ") or stem
+    if mode == "auto":
+        prefix = os.path.commonprefix(stems)
+        prefix = prefix[:prefix.rfind("_") + 1] if "_" in prefix else ""
+        for file, stem in zip(files, stems):
+            name = stem[len(prefix):] if len(stems) > 1 else stem
+            names[Path(file).name] = name.strip("_- ") or stem
+    elif mode == "token":
+        if not separator:
+            raise ValueError("Separator is empty")
+        for file, stem in zip(files, stems):
+            tokens = [t for t in stem.split(separator) if t]
+            position = index - 1 if index > 0 else index
+            names[Path(file).name] = tokens[position] if -len(tokens) <= position < len(tokens) else stem
+    else:
+        regex = re.compile(pattern)
+        for file, stem in zip(files, stems):
+            match = regex.search(Path(file).name)
+            value = (match.group(1) if match and regex.groups else match.group(0) if match else "") or stem
+            names[Path(file).name] = value.strip()
     return names
 
 
@@ -382,49 +415,108 @@ def save_tip_library(tips: list[Tip], path=None):
     _write_json(Path(path) if path else tip_library_path(), entries)
 
 
+# --- presets of fit and evaluation settings ---------------------------------------------------
+
+RECOMMENDED = "Recommended (validated in this repository)"
+ATOMICJ_LIKE = "AtomicJ-like (withdraw, JKR, grid contact, L2)"
+BUILTIN_PRESETS = {
+    RECOMMENDED: {
+        "fit": {key: DEFAULT_SETTINGS["fit"][key] for key in FIT_KEYS},
+        "evaluation": dict(DEFAULT_SETTINGS["evaluation"]),
+    },
+    ATOMICJ_LIKE: {
+        "fit": {**{key: DEFAULT_SETTINGS["fit"][key] for key in FIT_KEYS}, "segment": "retract",
+                "models": ["JKR", "Hertz_BEC"], "contact_method": "grid", "loss": "linear", "baseline_degree": 2},
+        "evaluation": {**DEFAULT_SETTINGS["evaluation"], "primary_model": "JKR", "area": "whole_cell"},
+    },
+}
+
+
+def presets_path() -> Path:
+    return config_dir() / "presets.json"
+
+
+def load_presets(path=None) -> dict:
+    """Built-in presets followed by the user's presets (stored locally per PC)."""
+    path = Path(path) if path else presets_path()
+    user = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {**copy.deepcopy(BUILTIN_PRESETS), **{k: v for k, v in user.items() if k not in BUILTIN_PRESETS}}
+
+
+def save_preset(name, settings, path=None):
+    """Store the fit and evaluation part of ``settings`` under ``name``; built-ins cannot be overwritten."""
+    name = name.strip()
+    if not name:
+        raise ValueError("Preset name is empty")
+    if name in BUILTIN_PRESETS:
+        raise ValueError(f"{name!r} is a built-in preset; choose another name")
+    path = Path(path) if path else presets_path()
+    user = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    user[name] = {"fit": {key: settings["fit"][key] for key in FIT_KEYS},
+                  "evaluation": dict(settings["evaluation"])}
+    _write_json(path, user)
+
+
+def delete_preset(name, path=None):
+    if name in BUILTIN_PRESETS:
+        raise ValueError(f"{name!r} is a built-in preset and cannot be deleted")
+    path = Path(path) if path else presets_path()
+    user = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if name not in user:
+        raise KeyError(f"No preset {name!r}")
+    del user[name]
+    _write_json(path, user)
+
+
+def apply_preset(project, preset: dict):
+    """Copy a preset (or the settings of another project) into ``project`` (not saved)."""
+    for section in ("fit", "evaluation"):
+        project.settings[section].update(copy.deepcopy(preset[section]))
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
 def main(argv=None):
     import argparse
 
-    parser = argparse.ArgumentParser(description="AFM elasticity project for one measurement day")
+    parser = argparse.ArgumentParser(description="AFM elasticity project for one data set (a folder of JPK maps)")
     sub = parser.add_subparsers(dest="command", required=True)
-    init = sub.add_parser("init", help="Create afm_project/ in a day folder and scan maps")
-    init.add_argument("day")
+    init = sub.add_parser("init", help="Create afm_project/ in a data folder and scan maps")
+    init.add_argument("folder")
     info = sub.add_parser("info", help="Show maps, conditions and tip assignment")
-    info.add_argument("day")
+    info.add_argument("folder")
     tip = sub.add_parser("add-tip", help="Add a tip to the project")
-    tip.add_argument("day")
+    tip.add_argument("folder")
     tip.add_argument("--name", required=True)
     tip.add_argument("--radius", type=float, required=True, help="Sphere radius (µm)")
     tip.add_argument("--note", default="")
     tip.add_argument("--from", dest="valid_from", help="ISO datetime, e.g. 2026-11-03T12:00")
     tip.add_argument("--to", dest="valid_to")
     cond = sub.add_parser("set-condition", help="Assign a map (file name substring) to a condition")
-    cond.add_argument("day")
+    cond.add_argument("folder")
     cond.add_argument("map")
     cond.add_argument("condition")
     ctrl = sub.add_parser("set-control", help="Mark a condition as control")
-    ctrl.add_argument("day")
+    ctrl.add_argument("folder")
     ctrl.add_argument("condition")
     run = sub.add_parser("process", help="Fit annotated maps (only missing or changed ROI)")
-    run.add_argument("day")
+    run.add_argument("folder")
     run.add_argument("--jobs", type=int, default=None)
     run.add_argument("--force", action="store_true", help="Refit all annotated maps")
     summ = sub.add_parser("summary", help="Print per-cell summary of the current results")
-    summ.add_argument("day")
+    summ.add_argument("folder")
     rep = sub.add_parser("report", help="Write CSV, XLSX and HTML report of the current results")
-    rep.add_argument("day")
+    rep.add_argument("folder")
     args = parser.parse_args(argv)
 
     if args.command == "init":
-        project = Project.create(args.day)
+        project = Project.create(args.folder)
         print(f"Created {project.root} with {len(project.settings['maps'])} maps")
         return
-    project = Project.open(args.day)
+    project = Project.open(args.folder)
     if args.command == "report":
-        import day_report
-        out = day_report.export(project, progress=lambda d, t, n: print(f"[{d}/{t}] {n}", flush=True))
+        import report
+        out = report.export(project, progress=lambda d, t, n: print(f"[{d}/{t}] {n}", flush=True))
         print(f"Report: {out / 'report.html'}")
         return
     if args.command in ("process", "summary"):
