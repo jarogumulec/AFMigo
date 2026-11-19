@@ -12,12 +12,14 @@ import pandas as pd
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.colors import Normalize, PowerNorm
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QRunnable, Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget)
 
 import fitting
+import gui_help
 import pipeline
 
 MODEL_STYLES = {"DMT": ("tab:blue", "-", 3.0), "JKR": ("tab:green", "--", 2.0),
@@ -278,7 +280,7 @@ class CurvesTab(QWidget):
         self.map_canvas = Canvas((4.5, 4), name_hint=self.map_figure_name)
         self.curve_canvas = Canvas((5.5, 4), name_hint=self.curve_figure_name)
         self.view = QComboBox()
-        self.view.addItems(["modulus (primary model)", "height", "local thickness h"])
+        self.view_keys = []  # ("modulus", model) for each fitted model, ("height",), ("thickness",)
         self.show_other = QCheckBox("show other segment")
         self.show_other.setChecked(True)
         self.exclude_button = QPushButton("Exclude pixel")
@@ -312,9 +314,30 @@ class CurvesTab(QWidget):
     def _figures(self):
         return self.project.report_dir / "figures" if self.project else Path.home()
 
+    def current_view(self):
+        index = self.view.currentIndex()
+        return self.view_keys[index] if 0 <= index < len(self.view_keys) else ("height",)
+
     def map_figure_name(self):
-        view = ["modulus_" + self.project.settings["evaluation"]["primary_model"], "height", "thickness"]
-        return self._figures(), f"{self._stem()}_{view[self.view.currentIndex()]}"
+        key = self.current_view()
+        name = f"modulus_{key[1]}" if key[0] == "modulus" else key[0]
+        return self._figures(), f"{self._stem()}_{name}"
+
+    def fill_views(self):
+        """Modulus of every fitted model (primary first), height and local thickness."""
+        previous = self.current_view() if self.view_keys else None
+        primary = self.project.settings["evaluation"]["primary_model"]
+        models = list(self.results["model"].unique()) if self.results is not None else []
+        models = sorted(models, key=lambda m: (m != primary, m))
+        self.view_keys = [("modulus", m) for m in models] + [("height",), ("thickness",)]
+        labels = [f"modulus {m}" + (" (primary)" if m == primary else "") for m in models] + [
+            "height", "local thickness h"]
+        self.view.blockSignals(True)
+        self.view.clear()
+        self.view.addItems(labels)
+        if previous in self.view_keys:
+            self.view.setCurrentIndex(self.view_keys.index(previous))
+        self.view.blockSignals(False)
 
     def curve_figure_name(self):
         segment = self.project.settings["fit"]["segment"] if self.project else "curve"
@@ -322,6 +345,7 @@ class CurvesTab(QWidget):
 
     def show_map(self, project, map_data, results):
         self.project, self.map_data, self.results = project, map_data, results
+        self.fill_views()
         self.pixel, self.fit_result = None, None
         self.exclude_button.setEnabled(False)
         self.details.clear()
@@ -329,11 +353,14 @@ class CurvesTab(QWidget):
         self.curve_canvas.figure.clear()
         self.curve_canvas.canvas.draw_idle()
 
-    def map_rows(self):
+    def map_rows(self, model=None):
+        """Result rows of the current map for ``model`` (default: primary model)."""
         if self.results is None or self.map_data is None:
             return pd.DataFrame()
         rows = self.results.loc[self.results["map"] == self.map_data["file"]]
-        return rows.loc[rows["model"] == rows["primary_model"]] if not rows.empty else rows
+        if rows.empty:
+            return rows
+        return rows.loc[rows["model"] == (model or rows["primary_model"].iloc[0])]
 
     def draw_map(self):
         if self.map_data is None:
@@ -344,31 +371,44 @@ class CurvesTab(QWidget):
         info = self.map_data["info"]
         shape = (info["ny"], info["nx"])
         rows = self.map_rows()
-        choice = self.view.currentIndex()
-        if choice == 0 and not rows.empty:
+        key = self.current_view()
+        if key[0] == "modulus" and not rows.empty:
+            # Exclusions are decided on the primary model and apply to every model.
+            model_rows = self.map_rows(key[1])
             values = np.full(shape, np.nan)
-            kept = rows.loc[rows["exclusion"].eq("")]
+            kept = model_rows.loc[model_rows["exclusion"].eq("")]
             values[kept["grid_y"].astype(int), kept["grid_x"].astype(int)] = kept["young_pa"]
             vmax = float(np.nanquantile(values, 0.98)) if np.isfinite(values).any() else 1.0
             draw_map(ax, values, info, "afmhot", PowerNorm(0.5, vmin=0, vmax=max(vmax, 1e-9), clip=True),
-                     f"modulus (Pa), {rows['primary_model'].iloc[0]}", self.map_data["cells"])
-        elif choice == 2 and not rows.empty:
+                     f"modulus (Pa), {key[1]}", self.map_data["cells"])
+        elif key[0] == "thickness" and not rows.empty:
             values = np.full(shape, np.nan)
             values[rows["grid_y"].astype(int), rows["grid_x"].astype(int)] = rows["sample_height_um"]
             draw_map(ax, values, info, "viridis", None, "local thickness h (µm)", self.map_data["cells"])
         else:
             draw_map(ax, self.map_data["height"], info, "viridis", None, "end-of-approach height (µm)",
                      self.map_data["cells"])
-            if choice != 1:
+            if key[0] != "height":
                 ax.set_title("No results for this map yet: run processing", fontsize=9)
-        if not rows.empty and "thick_zone" in rows:
+        zone_drawn = nucleus_drawn = False
+        xs = (np.arange(info["nx"]) + 0.5) * info["size_x_um"] / info["nx"]
+        ys = (np.arange(info["ny"]) + 0.5) * info["size_y_um"] / info["ny"]
+        if not rows.empty and "nucleus" in rows:
+            nucleus = np.zeros(shape)
+            inside = rows.loc[rows["nucleus"].fillna(False).astype(bool)]
+            nucleus[inside["grid_y"].astype(int), inside["grid_x"].astype(int)] = 1
+            if nucleus.max() > 0.5:
+                ax.contour(xs, ys, nucleus, levels=[0.5], colors=["#00e5ff"], linestyles=":", linewidths=1.5)
+                nucleus_drawn = True
+        if not rows.empty and "evaluable" in rows:
             zone = np.zeros(shape)
-            inside = rows.loc[rows["thick_zone"].fillna(False).astype(bool)]
+            inside = rows.loc[rows["evaluable"].fillna(False).astype(bool)]
             zone[inside["grid_y"].astype(int), inside["grid_x"].astype(int)] = 1
             if zone.min() < 0.5 < zone.max():
                 xs = (np.arange(info["nx"]) + 0.5) * info["size_x_um"] / info["nx"]
                 ys = (np.arange(info["ny"]) + 0.5) * info["size_y_um"] / info["ny"]
                 ax.contour(xs, ys, zone, levels=[0.5], colors=["white"], linestyles="--", linewidths=1)
+                zone_drawn = True
         for category, (marker, color) in EXCLUSION_MARKERS.items():
             chosen = rows.loc[rows["exclusion"] == category] if not rows.empty else rows
             if len(chosen):
@@ -380,8 +420,16 @@ class CurvesTab(QWidget):
             if x is not None:
                 cx, cy = fitting.pixel_center(x, y, info)
                 ax.scatter([cx], [cy], marker="o", s=120, facecolors="none", edgecolors="lime", linewidths=2)
-        if ax.get_legend_handles_labels()[0]:
-            ax.legend(loc="upper right", fontsize=7, framealpha=0.8)
+        handles, labels = ax.get_legend_handles_labels()
+        if zone_drawn:
+            handles.append(Line2D([], [], color="white", ls="--", lw=1.5))
+            labels.append("evaluable region (h ≥ h_min)")
+        if nucleus_drawn:
+            handles.append(Line2D([], [], color="#00e5ff", ls=":", lw=1.5))
+            labels.append(f"nucleus zone ({self.project.settings['evaluation']['nucleus_diameter_um']:g} µm)")
+        if handles:
+            # grey legend background so that the white dashed line is visible
+            ax.legend(handles, labels, loc="upper right", fontsize=7, framealpha=0.9, facecolor="#9a9a9a")
         self.map_canvas.canvas.draw_idle()
 
     def on_click(self, event):
@@ -409,6 +457,7 @@ class CurvesTab(QWidget):
     def update_exclusion_button(self):
         excluded = self.pixel in self.project.manual_exclusions(self.map_data["file"])
         self.exclude_button.setText("Include pixel again" if excluded else "Exclude pixel")
+        self.exclude_button.setToolTip(gui_help.tooltip(self.exclude_button.text()))
 
     def toggle_exclusion(self):
         file = self.map_data["file"]

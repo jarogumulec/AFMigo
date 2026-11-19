@@ -58,11 +58,14 @@ def _map_figure(job):
     shape = (info["ny"], info["nx"])
     modulus = np.full(shape, np.nan)
     zone = np.zeros(shape)
+    nucleus = np.zeros(shape)
     for row in pixels.itertuples():
         if row.exclusion == "":
             modulus[int(row.grid_y), int(row.grid_x)] = row.young_pa
-        if row.thick_zone:
+        if row.evaluable:
             zone[int(row.grid_y), int(row.grid_x)] = 1
+        if row.nucleus:
+            nucleus[int(row.grid_y), int(row.grid_x)] = 1
     extent = [0, info["size_x_um"], 0, info["size_y_um"]]
     xs = (np.arange(info["nx"]) + 0.5) * info["size_x_um"] / info["nx"]
     ys = (np.arange(info["ny"]) + 0.5) * info["size_y_um"] / info["ny"]
@@ -81,13 +84,22 @@ def _map_figure(job):
             ax.text(*vertices.mean(axis=0), str(cell_id), color="white", fontsize=9)
         if zone.min() < 0.5 < zone.max():
             ax.contour(xs, ys, zone, levels=[0.5], colors=["white"], linestyles="--", linewidths=1)
+        if nucleus.max() > 0.5:
+            ax.contour(xs, ys, nucleus, levels=[0.5], colors=["#00e5ff"], linestyles=":", linewidths=1.5)
         ax.set(xlabel="x (µm)", ylabel="y (µm)")
     for category, (marker, color) in MARKERS.items():
         chosen = pixels.loc[pixels["exclusion"] == category]
         style = {"facecolors": "none", "edgecolors": color} if marker == "s" else {"c": color}
         axes[1].scatter(chosen["x_um"], chosen["y_um"], marker=marker, s=25,
                         label=pipeline.EXCLUSION_LABELS[category], **style)
-    axes[1].legend(loc="upper right", fontsize=7, framealpha=0.8)
+    handles, labels = axes[1].get_legend_handles_labels()
+    if zone.min() < 0.5 < zone.max():
+        handles.append(plt.Line2D([], [], color="white", ls="--", lw=1.5))
+        labels.append("evaluable region (h ≥ h_min)")
+    if nucleus.max() > 0.5:
+        handles.append(plt.Line2D([], [], color="#00e5ff", ls=":", lw=1.5))
+        labels.append("nucleus zone")
+    axes[1].legend(handles, labels, loc="upper right", fontsize=7, framealpha=0.9, facecolor="#9a9a9a")
     fig.suptitle(title, fontsize=10)
     return Path(path).name, _png(fig)
 
@@ -120,7 +132,7 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
     out = project.report_dir / project.fit_hash()
     out.mkdir(parents=True, exist_ok=True)
     pixel_columns = ["condition", "map", "cell_id", "pixel", "grid_x", "grid_y", "x_um", "y_um", "model",
-                     "young_pa", "exclusion", "thick_zone", "sample_height_um", "fit_depth_um",
+                     "young_pa", "exclusion", "evaluable", "nucleus", "sample_height_um", "fit_depth_um",
                      "contact_height_um", "rmse_over_noise", "r2_contact", "flags", "error"]
     data[pixel_columns].to_csv(out / "pixels.csv", index=False)
     summary.to_csv(out / "cells.csv", index=False)

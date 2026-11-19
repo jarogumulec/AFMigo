@@ -16,6 +16,8 @@ th { background: #f0f3f6; }
 code { background: #f3f3f3; padding: 0 .2em; }
 .note { background: #fff8e0; border-left: 4px solid #e0b000; padding: .5em 1em; }
 nav ul { columns: 2; }
+figure { margin: 1em 0; }
+figcaption { color: #555; font-size: 90%; }
 </style>
 </head>
 <body>
@@ -51,7 +53,7 @@ and results are stored with the data. Units throughout: force nN, length µm, mo
 <li><b>Curves</b> – inspect curves pixel by pixel and exclude pixels manually where needed; then write the report
   again.</li>
 </ol>
-<p>The tabs follow this order. Curves needs processed results.</p>
+<p>The tabs follow this order. Curves needs processed results. Hovering over any button, setting or table header shows a short explanation with a reference to the section of this manual.</p>
 
 <h2 id="folder">Project folder</h2>
 <table>
@@ -101,6 +103,8 @@ selected, only the selected maps are changed.</p>
   group)</td><td><code>_([^_]+)-data-</code></td></tr>
 </table>
 <p><b>Set condition of selected…</b> assigns one condition to all selected rows (Shift / Ctrl / Cmd-click).</p>
+<figure><img src="manual_images/01_file_selection.png" alt="Map list: control, condition tools and maps with time, file, condition, tip, setpoint, speed, ROI and status (macOS)." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Map list: control, condition tools and maps with time, file, condition, tip, setpoint, speed, ROI and status (macOS).</i></figcaption></figure>
+
 
 <h2 id="tips">Tips</h2>
 <table>
@@ -114,14 +118,18 @@ selected, only the selected maps are changed.</p>
 <i>recalibrated</i> when k or sensitivity differs from the previous map (a hint to check for a tip change, not an
 error) and <i>problem</i> when a map has no tip or several. Processing refuses maps with a problem.
 <b>Add from library</b> / <b>Save selected to library</b> use the tip list of this computer.</p>
+<figure><img src="manual_images/02_tip_assignment.png" alt="Tips: tip table and assignment of maps to tips." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Tips: tip table and assignment of maps to tips.</i></figcaption></figure>
+
 
 <h2 id="annotate">Annotate</h2>
 <p>The map shows the end-of-approach height. Click the vertices of a cell; close the polygon by clicking its first
 vertex. Esc discards the polygon being drawn. <b>Remove last cell</b>, <b>Remove all cells</b>, <b>Save ROI</b>.
 Unsaved changes are kept until saved or explicitly discarded. Red crosses mark positions not acquired.</p>
-<p>Draw whole cells; the evaluable part (thickness zone) is chosen later in Settings. Overlapping polygons are allowed:
+<p>Draw whole cells; the evaluated area (evaluable region, nucleus zone or whole cell) is chosen later in Settings. Overlapping polygons are allowed:
 a pixel inside two cells is assigned reproducibly at random to one of them. Exactly identical polygons are counted
 once. Saving a changed ROI marks the map for processing.</p>
+<figure><img src="manual_images/03_annotate_screen.png" alt="Annotate: end-of-approach height with cell polygons." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Annotate: end-of-approach height with cell polygons.</i></figcaption></figure>
+
 
 <h2 id="settings">Settings and presets</h2>
 <h3>Presets</h3>
@@ -129,7 +137,7 @@ once. Saving a changed ROI marks the map for processing.</p>
 <tr><th>Preset</th><th>Content</th></tr>
 <tr><td>Recommended (validated in this repository)</td><td>approach; contact <i>crossing</i>, window −1.5/+0.3 µm;
   quadratic baseline; loss soft_l1; all four models fitted, Hertz_BEC primary; good fit = RMSE/noise ≤ 3 and contact
-  not at the window bound; area = thickness zone (reference depth 0.75 µm); ≥ 5 pixels per cell. Chosen by the
+  not at the window bound; area = evaluable region (typical indentation 0.75 µm); ≥ 5 pixels per cell. Chosen by the
   tests documented in <code>CytD_analysis.ipynb</code>.</td></tr>
 <tr><td>AtomicJ-like</td><td>retract (withdraw); JKR and Hertz_BEC; contact <i>grid</i>; L2; whole cell. For comparison
   with earlier AtomicJ evaluations; equality with AtomicJ is not verified.</td></tr>
@@ -152,20 +160,37 @@ another data folder into the form.</p>
   hydrodynamic drag, interference)</td></tr>
 <tr><td>Loss</td><td>soft_l1 / linear (L2)</td><td>robust or ordinary least squares</td></tr>
 <tr><td>Contact window before / after</td><td>µm</td><td>range around the contact candidate in which the fitted contact
-  may lie (crossing, derivative). A fitted contact at the window bound marks the fit as not good.</td></tr>
+  may lie (crossing, derivative). A fitted contact at the window bound marks the fit as not good. Not used by <i>grid</i> (the fields are disabled): like AtomicJ, grid searches the whole branch from 7.5 % of its length to five points before its end.</td></tr>
 </table>
 <h3>Evaluation settings (applied when loading; no refitting)</h3>
 <table>
 <tr><th>Setting</th><th>Meaning</th></tr>
-<tr><td>Area</td><td><i>thick_zone</i>: only pixels with local thickness \(h \ge h_{min}\) (evaluable part of the cell);
+<tr><td>Area</td><td><i>evaluable region</i> (formerly <i>thick_zone</i>): only pixels with local thickness \(h \ge h_{min}\), where the bottom-effect correction is valid; <i>nucleus zone</i>: pixels within the nucleus-zone diameter around the nucleus centre (see <a href=\"#nucleus\">Nucleus zone</a>);
   <i>whole_cell</i>: all pixels of the ROI</td></tr>
 <tr><td>Primary model</td><td>model whose fit quality decides the automatic exclusions (applied to all models) and
   whose thickness defines the zone</td></tr>
 <tr><td>Max RMSE / noise</td><td>limit of the fit residual relative to baseline noise for a good fit (default 3)</td></tr>
+<tr><td>Nucleus zone diameter</td><td>diameter of the nucleus zone in µm (default 12)</td></tr>
 <tr><td>Min pixels per cell</td><td>cells with fewer kept pixels are reported as not evaluated</td></tr>
-<tr><td>Reference depth for h_min</td><td>\(\delta_{ref}\) in \(h_{min} = \sqrt{R\,\delta_{ref}}/\chi_{max}\) with
-  \(\chi_{max} = 0.4\); 0.75 µm gives 4.8 µm for R = 5 µm</td></tr>
+<tr><td>Evaluable region: typical indentation δ<sub>ref</sub></td><td>see <a href="#zone">Evaluable region</a>. \(\delta_{ref}\) in \(h_{min} = \sqrt{R\,\delta_{ref}}/\chi_{max}\) with
+  the tip radius R of each map and \(\chi_{max} = 0.4\); 0.75 µm gives 4.8 µm for R = 5 µm. The resulting h_min for the tips of the project is shown below the field. χ needs both R and a depth (\(\chi = \sqrt{R\delta}/h\)); a fixed reference depth is used instead of each pixel's actual depth because soft places indent deeper, and a zone based on the actual depth would exclude soft pixels preferentially.</td></tr>
 </table>
+<figure><img src="manual_images/04_settings_screen.png" alt="Settings: presets, fit settings and evaluation settings." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Settings: presets, fit settings and evaluation settings.</i></figcaption></figure>
+<h3 id="zone">Evaluable region and the typical indentation δ<sub>ref</sub></h3>
+<p>The bottom-effect correction is reliable only where the contact is small compared with the local cell thickness: \(\chi = a/h \le 0.4\), with the contact radius \(a = \sqrt{R\delta}\). χ depends on three quantities: the tip radius R (known), the indentation δ and the thickness h (both measured per pixel).</p>
+<p>The evaluable region answers, for every pixel, the question <i>“is the cell here thick enough to be measured reliably?”</i> Solving \(\sqrt{R\delta}/h \le 0.4\) for h gives a minimum thickness, which needs one value of δ. The actual δ of each pixel is not used: soft places indent deeper, so a criterion based on the actual δ would exclude soft pixels preferentially and the zone would depend on stiffness. One fixed, typical indentation \(\delta_{ref}\) is used instead:</p>
+\[ h_{min} = \frac{\sqrt{R\,\delta_{ref}}}{0.4}. \]
+<table>
+<tr><th>δ<sub>ref</sub></th><th>h<sub>min</sub> for R = 5 µm</th><th>Meaning</th></tr>
+<tr><td>0.5 µm</td><td>3.95 µm</td><td>operators' target indentation of 400–500 nm; more permissive</td></tr>
+<tr><td>0.75 µm (default)</td><td>4.84 µm</td><td>median indentation in the test data; kept 27 of 30 cells in the flattest condition</td></tr>
+<tr><td>1.0 µm</td><td>5.59 µm</td><td>stricter; lost a third of the cells in the flattest condition</td></tr>
+</table>
+<p>The h<sub>min</sub> of the tips of the project is shown below the field. Larger δ<sub>ref</sub> means a stricter, smaller region. The same table is shown when hovering over the field.</p>
+<h3 id="nucleus">Nucleus zone</h3>
+<p>A circle of the chosen diameter (default 12 µm) around the nucleus centre, clipped to the cell. The centre is found from the end-of-approach height minus the substrate plane (local thickness), smoothed by a 3 × 3 median within the cell so that a single tall pixel does not count. The highest smoothed point is searched only near the geometric centre of the ROI: within half of the equivalent cell radius \(\sqrt{A/\pi}\) (A = polygon area) of the polygon centroid, at least 1.5 pixel spacings. A high cell margin or a neighbouring structure at the edge can therefore not become the centre. If no pixel near the centroid has a valid height, the pixel nearest to the centroid is used. The zone is computed when results are loaded and does not require refitting; it is drawn as a dotted cyan line in Curves and in the report.</p>
+<p class="note">The height is not a nuclear marker: the zone approximates the thickest, central part of the cell. Combine with fluorescence if the nucleus position matters.</p>
+
 <p class="note">Fit settings define the results folder (hash). Evaluation settings can be changed at any time; the
 cell table and report update without refitting.</p>
 
@@ -176,11 +201,13 @@ all</b> forces refitting. Maps without ROI are skipped.</p>
 <p><b>Write report</b> creates in <code>report/&lt;hash&gt;/</code>: <code>cells.csv</code>, <code>cells.xlsx</code>
 (sheets cells, maps, tips, settings), <code>pixels.csv</code> and <code>report.html</code> (settings, tips, maps,
 box plots of cell medians with individual points per model, condition table, cell table, height and modulus map of
-every map with ROI, thickness zone and exclusions).</p>
+every map with ROI, evaluable region, nucleus zone and exclusions).</p>
+<figure><img src="manual_images/05_run_export_screen.png" alt="Run / Report: processing log and cell table." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Run / Report: processing log and cell table.</i></figcaption></figure>
+
 
 <h2 id="curves">Curves</h2>
-<p>Left: map of the modulus (primary model, kept pixels), the end-of-approach height or the local thickness h, with
-ROI (cyan), thickness zone (white dashed) and exclusions: black × = automatic bad fit, red × = automatic nonsense,
+<p>Left: map of the modulus of any fitted model (selector <b>Map</b>; the primary model is first), the end-of-approach height or the local thickness h. Kept pixels only; exclusions are decided on the primary model and apply to all models. Shown with
+ROI (cyan), evaluable region h ≥ h_min (white dashed), nucleus zone (cyan dotted) – both listed in the legend – and exclusions: black × = automatic bad fit, red × = automatic nonsense,
 blue □ = manual. Click a pixel to see its curves.</p>
 <p>Right: fitted segment (black) and the other segment (grey), fits of all models with the <i>current</i> settings,
 contact (dashed) and baseline (orange). The text below lists per model E, R², RMSE/noise, indentation, h, χ and flags,
@@ -189,6 +216,8 @@ and the stored result of the pixel. <b>Exclude pixel</b> / <b>Include pixel agai
 <p><b>Save figure…</b> above each plot proposes a file name such as
 <code>&lt;map&gt;_modulus_Hertz_BEC.png</code>, <code>&lt;map&gt;_pixel136_approach_fits.png</code> or
 <code>&lt;map&gt;_height_ROI.png</code> in <code>report/figures/</code>; PNG, PDF or SVG.</p>
+<figure><img src="manual_images/06_curves_screen.png" alt="Curves: modulus map with exclusions and evaluable region; curves of pixel 121 with all model fits." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Curves: modulus map with exclusions and evaluable region; curves of pixel 121 with all model fits.</i></figcaption></figure>
+
 
 <h2 id="math">Mathematics</h2>
 <h3>Indentation</h3>
@@ -226,11 +255,21 @@ unannotated cells and cell margins do not lift it. \(h = z_{contact} - z_{plane}
   (4) contact, baseline and modulus are then fitted together, the contact within the window around the candidate.
   On test data this reduced contacts at the window bound from 35 % to 9 % compared with the derivative method.</td></tr>
 <tr><td>derivative</td><td>steps (1) and (4) only (earlier method; tends to place the contact too early)</td></tr>
-<tr><td>grid (AtomicJ-like)</td><td>for every trial contact index j: L2 residual of the baseline polynomial before j plus
+<tr><td>grid (AtomicJ-like)</td><td>global search, no contact window. For every trial contact index j: L2 residual of the baseline polynomial before j plus
   L2 residual of the model fitted from j to the end, with force measured from the baseline level at j. The minimum is
   searched by AtomicJ's focused grid: step \(\max(4, L/\log_2 L)\) over the L candidates (7.5 % of the branch to five
   points before its end), then repeatedly half the step and narrow the interval to ±L/4 around the best point.</td></tr>
 </table>
+<h4>Contact window: difference to AtomicJ</h4>
+<table>
+<tr><th></th><th>crossing / derivative (this tool)</th><th>grid (AtomicJ “classical focused grid”)</th></tr>
+<tr><td>search</td><td>local: a candidate is found first, the fit moves the contact only within the window (default 1.5 µm before, 0.3 µm after the candidate)</td><td>global: every index from 7.5 % of the branch to five points before its end is a possible contact; no window</td></tr>
+<tr><td>contact and modulus</td><td>fitted together by least squares (contact continuous)</td><td>contact on the index grid; for each trial index the model is fitted and the summed residual compared</td></tr>
+<tr><td>baseline in contact</td><td>polynomial baseline extrapolated under the contact part</td><td>constant level at the contact</td></tr>
+<tr><td>failure signal</td><td>contact stuck at the window bound → “bad fit”</td><td>contact at the first or last trial index → “bad fit”</td></tr>
+<tr><td>risk</td><td>a wrong candidate outside the window cannot be corrected</td><td>a spurious residual minimum anywhere in the branch can be chosen</td></tr>
+</table>
+<p>On a 2026 DMSO test map (Hertz, approach) both gave the same moduli (median ratio 1.01, contact height difference 0.003 µm); on the retract (JKR) grid gave 16 % higher moduli. The window fields are disabled when grid is selected.</p>
 <h3>Loss</h3>
 <p>The parameters minimise \(\sum_i \rho(r_i^2/f^2)\) with residuals \(r_i\). <b>linear</b> (L2): \(\rho(s) = s\).
 <b>soft_l1</b>: \(\rho(s) = 2(\sqrt{1+s} - 1)\), quadratic for small and linear for large residuals, so spikes count
@@ -279,7 +318,7 @@ RMSE/noise, R², flags and errors.</p>
 <li>The AtomicJ-like preset follows the AtomicJ source code; equality of results with AtomicJ is not verified (needs
   AtomicJ per-pixel results for the same maps).</li>
 <li>Tips: spheres only. Poisson ratio 0.5. No viscoelastic model; the modulus depends on indentation rate.</li>
-<li>Thin cell margins (h ≈ 1 µm) cannot be measured with a 5 µm sphere; use the thickness zone.</li>
+<li>Thin cell margins (h ≈ 1 µm) cannot be measured with a 5 µm sphere; use the evaluable region or the nucleus zone.</li>
 <li>A good fit does not prove a correct contact; inspect curves in Curves.</li>
 </ul>
 

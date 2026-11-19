@@ -155,22 +155,27 @@ def load(project: pj.Project) -> pd.DataFrame:
     data["exclusion"] = np.where(is_manual, "manual", data["primary_category"].fillna("nonsense"))
     radius = data["radius_um"]
     data["h_min_um"] = np.sqrt(radius * evaluation["reference_depth_um"]) / evaluation["chi_max"]
-    data["thick_zone"] = data["primary_height_um"].ge(data["h_min_um"])
+    data["evaluable"] = data["primary_height_um"].ge(data["h_min_um"])
     data["primary_model"] = primary
+    zones = [nucleus_zone(project, file, evaluation["nucleus_diameter_um"]) for file in data["map"].unique()]
+    zones = pd.concat(zones, ignore_index=True) if zones else pd.DataFrame(
+        columns=["map", "grid_x", "grid_y", "cell_id", "nucleus", "nucleus_x_um", "nucleus_y_um"])
+    data = data.merge(zones, on=["map", "grid_x", "grid_y", "cell_id"], how="left", validate="many_to_one")
+    data["nucleus"] = data["nucleus"].fillna(False).astype(bool)
     return data
 
 
 def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per cell and model: modulus mean, median, SD and pixel count, indentation, setpoint, height.
 
-    Uses kept pixels in the evaluated area (whole cell or thickness zone); cells
+    Uses kept pixels in the evaluated area (whole cell, evaluable region or nucleus zone); cells
     with fewer than ``min_cell_pixels`` pixels are reported with ``evaluated`` = False.
     """
     data = load(project) if data is None else data
     evaluation = project.settings["evaluation"]
     selected = data.loc[data["exclusion"].eq("")]
-    if evaluation["area"] == "thick_zone":
-        selected = selected.loc[selected["thick_zone"]]
+    if evaluation["area"] in ("evaluable", "nucleus"):
+        selected = selected.loc[selected[evaluation["area"]]]
     maps = project.maps().set_index("file")
     tips = project.tip_assignment().set_index("file")
     summary = selected.groupby(["condition", "map", "cell_id", "model"], as_index=False).agg(
@@ -196,6 +201,64 @@ def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.Da
     return summary
 
 
+def _cell_median(values, labels, cell_id):
+    """3 x 3 median of ``values`` using only pixels of the same cell (suppresses single spikes)."""
+    ny, nx = values.shape
+    masked = np.where(labels == cell_id, values, np.nan)
+    padded = np.pad(masked, 1, constant_values=np.nan)
+    stack = np.stack([padded[dy:dy + ny, dx:dx + nx] for dy in range(3) for dx in range(3)])
+    with np.errstate(all="ignore"):
+        smooth = np.nanmedian(stack, axis=0) if np.isfinite(stack).any() else masked
+    return np.where(labels == cell_id, smooth, np.nan)
+
+
+def nucleus_zone(project: pj.Project, file: str, diameter_um: float) -> pd.DataFrame:
+    """Nucleus zone of every cell of a map: pixels within ``diameter_um``/2 of the nucleus centre.
+
+    The centre is the highest point of the smoothed local thickness (end-of-approach
+    height minus the substrate plane, 3 x 3 median within the cell) searched only
+    near the geometric centre of the ROI: within half of the equivalent cell radius
+    sqrt(area/pi) of the polygon centroid (at least 1.5 pixel spacings). A single
+    tall pixel or a high cell margin therefore cannot become the centre. If no
+    candidate has a valid height, the pixel nearest to the centroid is used.
+    """
+    roi = json.loads((project.roi_dir / f"{Path(file).stem}.json").read_text(encoding="utf-8"))
+    info = roi["grid"]
+    cells, _ = fitting.unique_cells(roi["cells"])
+    labels = fitting.labels_for(info, {"source": file, "cells": cells})
+    height, acquired = cached_preview(project, file)
+    plane, _, _ = fitting.substrate_plane(height, acquired, labels, info)
+    thickness = height - plane
+    yy, xx = np.indices(labels.shape)
+    px = (xx + 0.5) * info["size_x_um"] / info["nx"]
+    py = (yy + 0.5) * info["size_y_um"] / info["ny"]
+    spacing = max(info["size_x_um"] / info["nx"], info["size_y_um"] / info["ny"])
+    rows = []
+    for cell in cells:
+        cell_id = int(cell["id"])
+        mask = labels == cell_id
+        if not mask.any():
+            continue
+        vertices = np.asarray(cell["vertices_um"], dtype=float)
+        following = np.roll(vertices, -1, axis=0)
+        area = abs(np.sum(vertices[:, 0] * following[:, 1] - following[:, 0] * vertices[:, 1])) / 2
+        cx, cy = fitting.polygon_centroid(vertices)
+        search = max(0.5 * np.sqrt(area / np.pi), 1.5 * spacing)
+        smooth = _cell_median(thickness, labels, cell_id)
+        distance = np.hypot(px - cx, py - cy)
+        candidates = mask & (distance <= search) & np.isfinite(smooth)
+        if candidates.any():
+            y0, x0 = np.unravel_index(np.nanargmax(np.where(candidates, smooth, np.nan)), labels.shape)
+        else:
+            y0, x0 = np.unravel_index(np.argmin(np.where(mask, distance, np.inf)), labels.shape)
+        centre_x, centre_y = px[y0, x0], py[y0, x0]
+        inside = mask & (np.hypot(px - centre_x, py - centre_y) <= diameter_um / 2)
+        for y, x in zip(*np.nonzero(mask)):
+            rows.append({"map": file, "grid_x": int(x), "grid_y": int(y), "cell_id": cell_id,
+                         "nucleus": bool(inside[y, x]), "nucleus_x_um": centre_x, "nucleus_y_um": centre_y})
+    return pd.DataFrame(rows)
+
+
 def cached_preview(project: pj.Project, file: str, group=None):
     """End-of-approach height preview, cached in afm_project/cache/ (reading all curves takes seconds)."""
     import afmformats as af
@@ -204,8 +267,13 @@ def cached_preview(project: pj.Project, file: str, group=None):
     if cache.exists():
         stored = np.load(cache)
         return stored["height"], stored["acquired"]
-    group = af.AFMGroup(str(project.raw_dir / file)) if group is None else group
+    own_group = group is None
+    group = af.AFMGroup(str(project.raw_dir / file)) if own_group else group
     height, acquired = fitting.preview(group, fitting.map_info(group))
+    if own_group:
+        import gc
+        del group
+        gc.collect()  # afmformats keeps the JPK file open until collected; Windows would lock it
     cache.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(cache, height=height, acquired=acquired)
     return height, acquired

@@ -141,7 +141,12 @@ class SettingsTests(unittest.TestCase):
             root.mkdir()
             (root / pj.SETTINGS_FILE).write_text(json.dumps(
                 {"schema_version": 1, "raw_dir": "..", "maps": {}, "fit": {"segment": "retract"}}))
+            (root / pj.SETTINGS_FILE).write_text(json.dumps(
+                {"schema_version": 1, "raw_dir": "..", "maps": {}, "fit": {"segment": "retract"},
+                 "evaluation": {"area": "thick_zone"}}))
             project = pj.Project.open(tmp)
+            self.assertEqual(project.settings["evaluation"]["area"], "evaluable")  # renamed value
+            self.assertEqual(project.settings["evaluation"]["nucleus_diameter_um"], 12.0)
             self.assertEqual(project.settings["fit"]["segment"], "retract")
             self.assertEqual(project.settings["fit"]["baseline_degree"], 2)
             (root / pj.SETTINGS_FILE).write_text(json.dumps({"schema_version": 99}))

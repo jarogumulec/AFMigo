@@ -39,6 +39,9 @@ SCHEMA_VERSION = 1
 CODE_VERSION = "0.1.0"
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC")
+AREAS = ("evaluable", "nucleus", "whole_cell")
+# Older names of settings values, translated when projects or presets are loaded.
+RENAMED_AREAS = {"thick_zone": "evaluable"}
 
 DEFAULT_SETTINGS = {
     "schema_version": SCHEMA_VERSION,
@@ -57,7 +60,8 @@ DEFAULT_SETTINGS = {
         "chi_limit": None,
     },
     "evaluation": {
-        "area": "thick_zone",
+        "area": "evaluable",
+        "nucleus_diameter_um": 12.0,
         "primary_model": "Hertz_BEC",
         "rmse_noise_max": 3.0,
         "min_cell_pixels": 5,
@@ -179,7 +183,9 @@ class Project:
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
         if settings.get("schema_version", 0) > SCHEMA_VERSION:
             raise ValueError(f"Project was written by a newer version (schema {settings['schema_version']})")
-        return cls(root, _merge_defaults(settings))
+        merged = _merge_defaults(settings)
+        merged["evaluation"]["area"] = RENAMED_AREAS.get(merged["evaluation"]["area"], merged["evaluation"]["area"])
+        return cls(root, merged)
 
     def save(self):
         self.validate()
@@ -199,8 +205,8 @@ class Project:
         if fit["contact_method"] not in ("crossing", "derivative", "grid"):
             raise ValueError(f"Unknown contact method: {fit['contact_method']}")
         evaluation = self.settings["evaluation"]
-        if evaluation["area"] not in ("whole_cell", "thick_zone"):
-            raise ValueError("Area must be whole_cell or thick_zone")
+        if evaluation["area"] not in AREAS:
+            raise ValueError(f"Area must be one of {AREAS}")
         if evaluation["primary_model"] not in fit["models"]:
             raise ValueError(f"Primary model {evaluation['primary_model']} is not among the fitted models")
         for tip in self.tips():
@@ -440,6 +446,10 @@ def load_presets(path=None) -> dict:
     """Built-in presets followed by the user's presets (stored locally per PC)."""
     path = Path(path) if path else presets_path()
     user = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    for preset in user.values():
+        area = preset.get("evaluation", {}).get("area")
+        if area in RENAMED_AREAS:
+            preset["evaluation"]["area"] = RENAMED_AREAS[area]
     return {**copy.deepcopy(BUILTIN_PRESETS), **{k: v for k, v in user.items() if k not in BUILTIN_PRESETS}}
 
 

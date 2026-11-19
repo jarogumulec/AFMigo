@@ -35,7 +35,8 @@ uv run python afm_gui/project.py report  <folder>
 | `pipeline.py` | parallel processing with resume, results per settings hash, exclusion categories, cell summary, viewer helpers |
 | `report.py` | cells.csv, cells.xlsx, pixels.csv, report.html |
 | `gui_app.py`, `gui_widgets.py` | PySide6 GUI |
-| `manual.html` | user manual |
+| `gui_help.py` | hover help (tooltips) for every control, texts follow the manual |
+| `manual.html`, `manual_images/` | user manual with screenshots (macOS) |
 | `test_*.py` | `uv run python -m unittest test_fitting test_project test_pipeline test_gui` from this folder |
 
 The tests need `../data/TEMP_test_SW` (not in git) for the integration parts;

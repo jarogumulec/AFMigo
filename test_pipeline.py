@@ -18,7 +18,7 @@ MAP = "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"
                      "test data not available")
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         folder = Path(self.tmp.name)
         try:
             os.link(TEST_FOLDER / MAP, folder / MAP)
@@ -79,6 +79,23 @@ class PipelineTests(unittest.TestCase):
         text = (out / "report.html").read_text(encoding="utf-8")
         self.assertIn("data:image/png;base64,", text)
         self.assertNotIn(str(self.project.raw_dir), text)  # no absolute paths in the report
+
+    def test_nucleus_zone_near_centre_and_area_choice(self):
+        pipeline.process(self.project, jobs=1)
+        data = pipeline.load(self.project)
+        ref = data.loc[data["model"] == "Hertz_BEC"]
+        for cell_id, cell in ref.groupby("cell_id"):
+            nucleus = cell.loc[cell["nucleus"]]
+            self.assertGreater(len(nucleus), 0)
+            radius = self.project.settings["evaluation"]["nucleus_diameter_um"] / 2
+            distance = ((nucleus["x_um"] - nucleus["nucleus_x_um"]) ** 2
+                        + (nucleus["y_um"] - nucleus["nucleus_y_um"]) ** 2) ** 0.5
+            self.assertTrue((distance <= radius + 1e-9).all())
+        self.project.settings["evaluation"]["area"] = "nucleus"
+        nucleus_summary = pipeline.cell_summary(self.project, data)
+        self.project.settings["evaluation"]["area"] = "whole_cell"
+        whole = pipeline.cell_summary(self.project, data)
+        self.assertLessEqual(nucleus_summary["pixels"].sum(), whole["pixels"].sum())
 
     def test_missing_tip_is_refused(self):
         self.project.set_tips([pj.Tip("late", 5.0, valid_from="2030-01-01T00:00")])

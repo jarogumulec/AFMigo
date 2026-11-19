@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSpinBox, QSplitter, QTableView,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
+import gui_help
 import pipeline
 import project as pj
 import report
@@ -83,6 +84,7 @@ class ConditionDialog(QDialog):
         self.resize(820, 520)
         self.result = {}
         self.update_preview()
+        gui_help.install(self)
 
     def update_preview(self):
         mode = "auto" if self.auto.isChecked() else "token" if self.token.isChecked() else "regex"
@@ -221,7 +223,10 @@ class SettingsTab(QWidget):
         self.window_before = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.1)
         self.window_after = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=5, singleStep=0.1)
         self.area = QComboBox()
-        self.area.addItems(["thick_zone", "whole_cell"])
+        for value, label in (("evaluable", "evaluable region (h ≥ h_min)"), ("nucleus", "nucleus zone"),
+                             ("whole_cell", "whole cell")):
+            self.area.addItem(label, value)
+        self.nucleus = QDoubleSpinBox(decimals=1, minimum=2, maximum=40, singleStep=1)
         self.primary = QComboBox()
         self.primary.addItems(list(pj.MODELS))
         self.rmse = QDoubleSpinBox(decimals=2, minimum=1, maximum=20, singleStep=0.5)
@@ -229,6 +234,7 @@ class SettingsTab(QWidget):
         self.depth = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.05)
         self.hash_label = QLabel()
         self.hash_label.setWordWrap(True)
+        self.hmin_label = QLabel()
 
         preset_box = QGroupBox("Presets (stored on this computer)")
         preset_row = QHBoxLayout(preset_box)
@@ -257,7 +263,11 @@ class SettingsTab(QWidget):
         eform.addRow("Primary model (decides exclusions)", self.primary)
         eform.addRow("Max RMSE / noise for a good fit", self.rmse)
         eform.addRow("Min pixels per cell", self.min_pixels)
-        eform.addRow("Reference depth for h_min (µm)", self.depth)
+        eform.addRow("Evaluable region: typical indentation δ_ref (µm)", self.depth)
+        eform.addRow("", self.hmin_label)
+        eform.addRow("Nucleus zone diameter (µm)", self.nucleus)
+        self.depth.valueChanged.connect(self.update_hmin)
+        self.contact.currentTextChanged.connect(self.update_window_state)
         save = QPushButton("Save settings to project")
         save.clicked.connect(self.save)
         help_label = QLabel("Help > Manual explains every setting and the mathematics behind it.")
@@ -291,12 +301,30 @@ class SettingsTab(QWidget):
         self.loss.setCurrentText(fit["loss"])
         self.window_before.setValue(fit["contact_window_um"][0])
         self.window_after.setValue(fit["contact_window_um"][1])
-        self.area.setCurrentText(evaluation["area"])
+        self.area.setCurrentIndex(max(self.area.findData(pj.RENAMED_AREAS.get(evaluation["area"],
+                                                                             evaluation["area"])), 0))
+        self.nucleus.setValue(evaluation.get("nucleus_diameter_um", 12.0))
         self.primary.setCurrentText(evaluation["primary_model"])
         self.rmse.setValue(evaluation["rmse_noise_max"])
         self.min_pixels.setValue(evaluation["min_cell_pixels"])
         self.depth.setValue(evaluation["reference_depth_um"])
         self.update_hash()
+        self.update_hmin()
+        self.update_window_state()
+
+    def update_hmin(self):
+        """h_min = sqrt(R * reference depth) / chi_max for the tip radii of this project."""
+        if self.project is None:
+            return
+        chi_max = self.project.settings["evaluation"]["chi_max"]
+        radii = sorted({tip.radius_um for tip in self.project.tips()}) or [5.0]
+        values = ", ".join(f"{(r * self.depth.value()) ** 0.5 / chi_max:.2f} µm for R = {r:g} µm" for r in radii)
+        self.hmin_label.setText(f"h_min = {values} (χ_max = {chi_max:g})")
+
+    def update_window_state(self):
+        uses_window = self.contact.currentText() != "grid"
+        self.window_before.setEnabled(uses_window)
+        self.window_after.setEnabled(uses_window)
 
     def form(self):
         """Settings currently shown in the form (fit and evaluation parts)."""
@@ -306,7 +334,8 @@ class SettingsTab(QWidget):
                    contact_method=self.contact.currentText(), baseline_degree=int(self.degree.currentText()),
                    loss=self.loss.currentText(),
                    contact_window_um=[self.window_before.value(), self.window_after.value()])
-        evaluation.update(area=self.area.currentText(), primary_model=self.primary.currentText(),
+        evaluation.update(area=self.area.currentData(), nucleus_diameter_um=self.nucleus.value(),
+                          primary_model=self.primary.currentText(),
                           rmse_noise_max=self.rmse.value(), min_cell_pixels=self.min_pixels.value(),
                           reference_depth_um=self.depth.value())
         return {"fit": fit, "evaluation": evaluation}
@@ -549,6 +578,7 @@ class MainWindow(QMainWindow):
         self.control.currentTextChanged.connect(self.control_changed)
         self.annotate.saved.connect(self.roi_saved)
         self.tabs.setEnabled(False)
+        gui_help.install(self)
         self._filling = False
 
     def show_tab(self, widget):
@@ -611,6 +641,7 @@ class MainWindow(QMainWindow):
     def project_changed(self):
         self.fill_maps()
         self.results_changed()
+        self.settings.update_hmin()
 
     def results_changed(self):
         try:
@@ -655,6 +686,7 @@ class MainWindow(QMainWindow):
             if item.file == self.current_file:
                 self.maps.setCurrentCell(row, 0)
         self.maps.resizeColumnsToContents()
+        gui_help.install(self.maps)
         self.maps.horizontalHeader().setSectionResizeMode(self.FILE, QHeaderView.Interactive)
         self.maps.setColumnWidth(self.FILE, min(self.maps.columnWidth(self.FILE), 260))
         conditions = sorted(set(maps["condition"]))
