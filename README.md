@@ -36,7 +36,8 @@ uv run python afm_gui/project.py report  <folder>
 | `report.py` | cells.csv, cells.xlsx, pixels.csv, report.html |
 | `gui_app.py`, `gui_widgets.py` | PySide6 GUI |
 | `gui_help.py` | hover help (tooltips) for every control, texts follow the manual |
-| `manual.html`, `manual_images/` | user manual with screenshots (macOS) |
+| `manual.html`, `manual_images/` | user manual with screenshots (macOS); source for editing |
+| `manual_standalone.html` | the same manual as one file with embedded images; rebuild with `uv run python afm_gui/build_manual.py` |
 | `test_*.py` | `uv run python -m unittest test_fitting test_project test_pipeline test_gui` from this folder |
 
 The tests need `../data/TEMP_test_SW` (not in git) for the integration parts;
