@@ -1,0 +1,159 @@
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+import project as pj
+
+TEST_DAY = Path(__file__).resolve().parent.parent / "data" / "TEMP_test_SW"
+
+
+def fake_project(tmp, files, acquired, springs=None):
+    """Project with a hand-written maps.csv (no JPK files needed)."""
+    root = Path(tmp) / pj.PROJECT_DIR
+    root.mkdir()
+    springs = springs or [0.215] * len(files)
+    pd.DataFrame({"file": files, "acquired": acquired, "spring_n_m": springs,
+                  "sensitivity_nm_v": [9.5] * len(files)}).to_csv(root / pj.MAPS_FILE, index=False)
+    settings = json.loads(json.dumps(pj.DEFAULT_SETTINGS))
+    settings["maps"] = pj.propose_conditions(files)
+    return pj.Project(root, settings)
+
+
+class ConditionTests(unittest.TestCase):
+    def test_common_prefix_is_removed(self):
+        files = ["PC3_Blebistan-data-2026.11.03-14.07.16.078.jpk-force-map",
+                 "PC3_cyt-D-data-2026.11.03-11.47.38.374.jpk-force-map",
+                 "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"]
+        self.assertEqual(list(pj.propose_conditions(files).values()), ["Blebistan", "cyt-D", "DMSO"])
+
+    def test_numbered_prefixes_are_kept_when_not_shared(self):
+        files = ["01_cytochD-data-2021.05.27-12.18.15.610.jpk-force-map",
+                 "02_CTLR-data-2021.05.27-16.33.41.509.jpk-force-map"]
+        self.assertEqual(list(pj.propose_conditions(files).values()), ["01_cytochD", "02_CTLR"])
+
+    def test_control_proposed_only_if_unique(self):
+        self.assertEqual(pj.propose_control({"DMSO", "CytD"}), "DMSO")
+        self.assertIsNone(pj.propose_control({"DMSO", "CTRL"}))
+        self.assertIsNone(pj.propose_control({"A", "B"}))
+
+
+class TipTests(unittest.TestCase):
+    def test_validation(self):
+        with self.assertRaises(ValueError):
+            pj.Tip("x", 0).validate()
+        with self.assertRaises(ValueError):
+            pj.Tip("x", 5, valid_from="2026-11-03T12:00", valid_to="2026-11-03T11:00").validate()
+        with self.assertRaises(ValueError):
+            pj.Tip("x", 5, geometry="cone").validate()
+
+    def test_assignment_by_time_and_calibration_check(self):
+        files = [f"PC3_DMSO-data-2026.11.03-1{h}.00.00.000.jpk-force-map" for h in range(4)]
+        acquired = [datetime(2026, 11, 3, 10 + h) for h in range(4)]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = fake_project(tmp, files, acquired, springs=[0.2, 0.2, 0.3, 0.3])
+            project.set_tips([pj.Tip("A", 5.0, valid_to="2026-11-03T12:00"),
+                              pj.Tip("B", 2.5, valid_from="2026-11-03T12:00")])
+            table = project.tip_assignment()
+            self.assertEqual(table["tip"].tolist(), ["A", "A", "B", "B"])
+            self.assertTrue(table["problem"].eq("").all())
+            self.assertEqual(project.radius_for(files[3]), 2.5)
+            # A calibration change is marked as a hint, not as a problem.
+            self.assertEqual(table["recalibrated"].tolist(), [False, False, True, False])
+            # Overlapping tips and missing tips are flagged.
+            project.set_tips([pj.Tip("A", 5.0), pj.Tip("B", 2.5, valid_from="2026-11-03T13:00")])
+            problems = project.tip_assignment()["problem"].tolist()
+            self.assertTrue(problems[3].startswith("several tips"))
+            project.set_tips([pj.Tip("B", 2.5, valid_from="2026-11-03T13:00")])
+            with self.assertRaisesRegex(ValueError, "no tip"):
+                project.radius_for(files[0])
+
+    def test_library_roundtrip_drops_time_ranges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tips.json"
+            pj.save_tip_library([pj.Tip("CP-PNPL", 5.0, batch="B12", valid_from="2026-11-03T10:00")], path)
+            tips = pj.load_tip_library(path)
+            self.assertEqual(tips[0].name, "CP-PNPL")
+            self.assertEqual(tips[0].batch, "B12")
+            self.assertIsNone(tips[0].valid_from)
+
+
+class SettingsTests(unittest.TestCase):
+    def test_save_open_roundtrip_and_relative_raw_dir(self):
+        files = ["PC3_DMSO-data-2026.11.03-10.00.00.000.jpk-force-map"]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = fake_project(tmp, files, [datetime(2026, 11, 3, 10)])
+            project.set_tips([pj.Tip("A", 5.0)])
+            project.set_manual_exclusion(files[0], 17)
+            project.save()
+            text = (project.root / pj.SETTINGS_FILE).read_text(encoding="utf-8")
+            self.assertNotIn(str(Path(tmp)), text)  # no absolute paths in the settings
+            reopened = pj.Project.open(tmp)
+            self.assertEqual(reopened.raw_dir, Path(tmp).resolve())
+            self.assertEqual(reopened.manual_exclusions(files[0]), {17})
+            reopened.set_manual_exclusion(files[0], 17, excluded=False)
+            self.assertEqual(reopened.settings["manual_exclusions"], {})
+
+    def test_older_file_gets_new_defaults_and_newer_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / pj.PROJECT_DIR
+            root.mkdir()
+            (root / pj.SETTINGS_FILE).write_text(json.dumps(
+                {"schema_version": 1, "raw_dir": "..", "maps": {}, "fit": {"segment": "retract"}}))
+            project = pj.Project.open(tmp)
+            self.assertEqual(project.settings["fit"]["segment"], "retract")
+            self.assertEqual(project.settings["fit"]["baseline_degree"], 2)
+            (root / pj.SETTINGS_FILE).write_text(json.dumps({"schema_version": 99}))
+            with self.assertRaisesRegex(ValueError, "newer version"):
+                pj.Project.open(tmp)
+
+    def test_fit_hash_ignores_evaluation_settings(self):
+        files = ["PC3_DMSO-data-2026.11.03-10.00.00.000.jpk-force-map"]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = fake_project(tmp, files, [datetime(2026, 11, 3, 10)])
+            project.set_tips([pj.Tip("A", 5.0)])
+            first = project.fit_hash()
+            project.settings["evaluation"]["rmse_noise_max"] = 2.0
+            self.assertEqual(project.fit_hash(), first)
+            project.settings["fit"]["loss"] = "linear"
+            self.assertNotEqual(project.fit_hash(), first)
+            project.settings["fit"]["loss"] = "soft_l1"
+            project.set_tips([pj.Tip("A", 4.0)])
+            self.assertNotEqual(project.fit_hash(), first)
+
+    def test_invalid_settings_are_refused(self):
+        files = ["PC3_DMSO-data-2026.11.03-10.00.00.000.jpk-force-map"]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = fake_project(tmp, files, [datetime(2026, 11, 3, 10)])
+            project.settings["control"] = "Blebbistatin"
+            with self.assertRaisesRegex(ValueError, "Control"):
+                project.save()
+
+
+@unittest.skipUnless(TEST_DAY.is_dir(), "test data folder not available")
+class RealDayTests(unittest.TestCase):
+    def test_create_project_on_test_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in TEST_DAY.glob("*.jpk-force-map"):
+                try:
+                    os.link(path, Path(tmp) / path.name)
+                except OSError:
+                    shutil.copy2(path, Path(tmp) / path.name)
+            project = pj.Project.create(tmp)
+            maps = project.maps()
+            self.assertEqual(len(maps), len(list(TEST_DAY.glob("*.jpk-force-map"))))
+            self.assertEqual(set(maps["condition"]), {"Blebistan", "cyt-D", "DMSO"})
+            self.assertEqual(project.settings["control"], "DMSO")
+            self.assertTrue(maps["acquired"].is_monotonic_increasing)
+            self.assertTrue((maps["spring_n_m"] > 0).all())
+            with self.assertRaises(FileExistsError):
+                pj.Project.create(tmp)
+
+
+if __name__ == "__main__":
+    unittest.main()

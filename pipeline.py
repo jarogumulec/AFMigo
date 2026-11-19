@@ -1,0 +1,262 @@
+"""Processing and evaluation of a project (one measurement day).
+
+Results are written to ``afm_project/results/<fit hash>/<segment>/<model>/<map>.csv``
+with ``run.json`` recording the code version, the fit settings, the tip per map
+and a hash of each ROI file. A map is refitted only when it is missing or its
+ROI changed; other fit settings produce a new hash folder, so old results stay
+for comparison. Evaluation settings (filters, zone) are applied when loading
+and never require refitting.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import fitting
+import project as pj
+
+EXCLUSION_LABELS = {"": "kept", "nonsense": "automatic: nonsense", "bad_fit": "automatic: bad fit",
+                    "manual": "manual"}
+
+
+def code_version() -> str:
+    """Package version plus the git commit when the code runs from a repository."""
+    try:
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                                cwd=Path(__file__).parent, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        commit = ""
+    return f"{pj.CODE_VERSION}+{commit}" if commit else pj.CODE_VERSION
+
+
+def roi_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+def run_dir(project: pj.Project) -> Path:
+    return project.results_dir / project.fit_hash()
+
+
+def _fit_job(job):
+    path, roi_dir, radius, models, segment, condition, options, out_dir = job
+    rows = fitting.fit_map(Path(path), Path(roi_dir), radius, tuple(models), segment=segment,
+                       condition_name=condition, **options)
+    for model, model_rows in rows.items():
+        folder = Path(out_dir) / segment / model
+        folder.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(model_rows).to_csv(folder / f"{Path(path).stem}.csv", index=False)
+    return Path(path).name
+
+
+def fit_options(project: pj.Project) -> dict:
+    fit = project.settings["fit"]
+    return {"contact_method": fit["contact_method"], "contact_window_um": tuple(fit["contact_window_um"]),
+            "baseline_degree": fit["baseline_degree"], "loss": fit["loss"],
+            "max_indentation_um": fit["max_indentation_um"], "chi_limit": fit["chi_limit"]}
+
+
+def pending_maps(project: pj.Project) -> tuple[list[str], list[str]]:
+    """Annotated maps that need fitting in the current run folder, and maps without ROI."""
+    run = run_dir(project)
+    state = json.loads((run / "run.json").read_text(encoding="utf-8")) if (run / "run.json").exists() else {}
+    done = state.get("maps", {})
+    pending, unannotated = [], []
+    for file in project.settings["maps"]:
+        roi = project.roi_dir / f"{Path(file).stem}.json"
+        if not roi.exists():
+            unannotated.append(file)
+        elif done.get(file, {}).get("roi_hash") != roi_hash(roi):
+            pending.append(file)
+    return pending, unannotated
+
+
+def process(project: pj.Project, jobs=None, force=False, progress=None) -> Path:
+    """Fit all annotated maps that are missing or whose ROI changed.
+
+    ``progress(done, total, map_name)`` is called after each map. Raises if a
+    map has no tip assigned. Returns the run folder.
+    """
+    project.validate()
+    run = run_dir(project)
+    pending, unannotated = pending_maps(project)
+    if force:
+        pending = [f for f in project.settings["maps"] if f not in unannotated]
+    tips = project.tip_assignment().set_index("file")
+    problems = tips.loc[[f for f in pending if tips.loc[f, "problem"]], "problem"]
+    if len(problems):
+        raise ValueError("Tip assignment problems: " + "; ".join(f"{f}: {p}" for f, p in problems.items()))
+    fit = project.settings["fit"]
+    options = fit_options(project)
+    state_path = run / "run.json"
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {
+        "created": datetime.now().isoformat(timespec="seconds"), "maps": {}}
+    state.update({"code_version": code_version(), "fit": {k: fit[k] for k in pj.FIT_KEYS}})
+    run.mkdir(parents=True, exist_ok=True)
+    job_list = [(str(project.raw_dir / f), str(project.roi_dir), float(tips.loc[f, "radius_um"]), fit["models"],
+                 fit["segment"], project.settings["maps"][f], options, str(run)) for f in pending]
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(_fit_job, job): job[0] for job in job_list}
+        for done, future in enumerate(as_completed(futures), start=1):
+            name = future.result()
+            state["maps"][name] = {"roi_hash": roi_hash(project.roi_dir / f"{Path(name).stem}.json"),
+                                   "tip": tips.loc[name, "tip"], "radius_um": float(tips.loc[name, "radius_um"]),
+                                   "fitted": datetime.now().isoformat(timespec="seconds")}
+            pj._write_json(state_path, state)  # after each map: an interrupted run resumes
+            if progress:
+                progress(done, len(job_list), name)
+    return run
+
+
+def load(project: pj.Project) -> pd.DataFrame:
+    """All fitted pixels of the current run with exclusion categories and zone.
+
+    Exclusions are decided on the primary model and apply to all models:
+    ``nonsense`` (failed fit, nonpositive or zero modulus), ``bad_fit``
+    (residual over the noise limit or contact at the search window bound) and
+    ``manual``. Maps with fewer than 25 % acquired positions are dropped.
+    """
+    run = run_dir(project)
+    fit, evaluation = project.settings["fit"], project.settings["evaluation"]
+    frames = []
+    for model in fit["models"]:
+        files = sorted((run / fit["segment"] / model).glob("*.csv"))
+        if files:
+            frames.append(pd.concat([pd.read_csv(f) for f in files], ignore_index=True).assign(model=model))
+    if not frames:
+        raise FileNotFoundError(f"No results in {run}; run processing first")
+    data = pd.concat(frames, ignore_index=True)
+    data["flags"] = data["flags"].fillna("")
+    data["error"] = data["error"].fillna("")
+    data["condition"] = data["map"].map(project.settings["maps"])
+    data["control"] = data["condition"].eq(project.settings["control"])
+    data = data.loc[data["map_acquired_fraction"] >= 0.25].copy()
+    success = (data["error"].eq("") & np.isfinite(data["young_pa"]) & data["young_pa"].gt(0)
+               & ~data["flags"].str.contains("zero_modulus"))
+    good = (success & data["rmse_over_noise"].le(evaluation["rmse_noise_max"])
+            & ~data["flags"].str.contains("contact_at_search_bound"))
+    data["category"] = np.where(~success, "nonsense", np.where(~good, "bad_fit", ""))
+    keys = ["map", "pixel"]
+    primary = evaluation.get("primary_model", "Hertz_BEC")
+    if primary not in fit["models"]:
+        primary = fit["models"][0]
+    reference = data.loc[data["model"] == primary, keys + ["category", "sample_height_um"]].rename(
+        columns={"category": "primary_category", "sample_height_um": "primary_height_um"})
+    data = data.merge(reference, on=keys, how="left", validate="many_to_one")
+    manual = {(f, p) for f, pixels in project.settings["manual_exclusions"].items() for p in pixels}
+    is_manual = pd.Series([(m, p) in manual for m, p in zip(data["map"], data["pixel"])], index=data.index)
+    data["exclusion"] = np.where(is_manual, "manual", data["primary_category"].fillna("nonsense"))
+    radius = data["radius_um"]
+    data["h_min_um"] = np.sqrt(radius * evaluation["reference_depth_um"]) / evaluation["chi_max"]
+    data["thick_zone"] = data["primary_height_um"].ge(data["h_min_um"])
+    data["primary_model"] = primary
+    return data
+
+
+def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per cell and model: modulus mean, median, SD and pixel count, indentation, setpoint, height.
+
+    Uses kept pixels in the evaluated area (whole cell or thickness zone); cells
+    with fewer than ``min_cell_pixels`` pixels are reported with ``evaluated`` = False.
+    """
+    data = load(project) if data is None else data
+    evaluation = project.settings["evaluation"]
+    selected = data.loc[data["exclusion"].eq("")]
+    if evaluation["area"] == "thick_zone":
+        selected = selected.loc[selected["thick_zone"]]
+    maps = project.maps().set_index("file")
+    tips = project.tip_assignment().set_index("file")
+    summary = selected.groupby(["condition", "map", "cell_id", "model"], as_index=False).agg(
+        modulus_mean_pa=("young_pa", "mean"), modulus_median_pa=("young_pa", "median"),
+        modulus_sd_pa=("young_pa", "std"), pixels=("young_pa", "size"),
+        indentation_median_um=("fit_depth_um", "median"), height_median_um=("sample_height_um", "median"),
+        contact_rmse_noise_median=("rmse_over_noise", "median"))
+    totals = data.loc[data["model"] == data["primary_model"]].groupby(["map", "cell_id"]).agg(
+        pixels_total=("pixel", "size"),
+        excluded_nonsense=("exclusion", lambda e: int((e == "nonsense").sum())),
+        excluded_bad_fit=("exclusion", lambda e: int((e == "bad_fit").sum())),
+        excluded_manual=("exclusion", lambda e: int((e == "manual").sum())))
+    summary = summary.merge(totals.reset_index(), on=["map", "cell_id"], how="left")
+    summary["setpoint_nn"] = summary["map"].map(maps["setpoint_nn"])
+    summary["speed_um_s"] = summary["map"].map(maps["speed_approach_um_s" if project.settings["fit"]["segment"]
+                                                     == "approach" else "speed_retract_um_s"])
+    summary["tip"] = summary["map"].map(tips["tip"])
+    summary["radius_um"] = summary["map"].map(tips["radius_um"])
+    summary["area"] = evaluation["area"]
+    summary["segment"] = project.settings["fit"]["segment"]
+    summary["evaluated"] = summary["pixels"] >= evaluation["min_cell_pixels"]
+    summary["control"] = summary["condition"].eq(project.settings["control"])
+    return summary
+
+
+def cached_preview(project: pj.Project, file: str, group=None):
+    """End-of-approach height preview, cached in afm_project/cache/ (reading all curves takes seconds)."""
+    import afmformats as af
+
+    cache = project.root / "cache" / f"{Path(file).stem}_preview.npz"
+    if cache.exists():
+        stored = np.load(cache)
+        return stored["height"], stored["acquired"]
+    group = af.AFMGroup(str(project.raw_dir / file)) if group is None else group
+    height, acquired = fitting.preview(group, fitting.map_info(group))
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(cache, height=height, acquired=acquired)
+    return height, acquired
+
+
+def load_map(project: pj.Project, file: str) -> dict:
+    """Map data for viewers: curves, grid info, height preview, pixel index per grid
+    position and, when annotated, ROI labels and the substrate plane."""
+    import afmformats as af
+    import json as _json
+
+    path = project.raw_dir / file
+    roi_file = project.roi_dir / f"{Path(file).stem}.json"
+    group = af.AFMGroup(str(path))
+    info = fitting.map_info(group)
+    height, acquired = cached_preview(project, file, group)
+    if roi_file.exists():
+        context = fitting.map_context(path, project.roi_dir, preview_data=(height, acquired), group=group)
+        cells = {int(c["id"]): c for c in fitting.unique_cells(_json.loads(roi_file.read_text(encoding="utf-8"))["cells"])[0]}
+    else:
+        context, cells = {"labels": None, "plane": None}, {}
+    index = {(int(c.metadata["grid index x"]), int(c.metadata["grid index y"])): i for i, c in enumerate(group)}
+    return {"file": file, "path": path, "group": group, "info": info, "height": height, "acquired": acquired,
+            "index": index, "labels": context["labels"], "plane": context["plane"], "cells": cells}
+
+
+def fit_pixel(project: pj.Project, map_data: dict, pixel: int) -> dict:
+    """Both segments of one curve and the fits of all project models on the fitted segment,
+    with the current project settings (same options as ``process``)."""
+    fit = project.settings["fit"]
+    segment = fit["segment"]
+    curve = map_data["group"][pixel]
+    curves = {}
+    for name in ("approach", "retract"):
+        try:
+            curves[name] = fitting.curve_arrays(curve, limit=fitting.SEGMENT_POINTS[name], segment=name)
+        except ValueError:
+            curves[name] = None
+    x, y = int(curve.metadata["grid index x"]), int(curve.metadata["grid index y"])
+    plane = map_data["plane"]
+    substrate = float(plane[y, x]) if plane is not None else None
+    radius = project.radius_for(map_data["file"])
+    spring = map_data["info"]["spring_n_m"]
+    fits = {}
+    if curves[segment] is not None:
+        z, force = curves[segment]
+        options = {**fit_options(project), "contact_max_fraction": fitting.SEGMENT_CONTACT_MAX_FRACTION[segment]}
+        for model in fit["models"]:
+            try:
+                fits[model] = fitting.fit_curve(z, force, spring, radius_um=radius, model=model,
+                                            substrate_um=substrate, **options)
+            except ValueError as exc:
+                fits[model] = str(exc)
+    return {"curves": curves, "segment": segment, "fits": fits, "grid": (x, y)}

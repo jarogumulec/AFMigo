@@ -1,0 +1,90 @@
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import pipeline
+import project as pj
+
+REPO = Path(__file__).resolve().parent.parent
+TEST_DAY = REPO / "data" / "TEMP_test_SW"
+ROI_SOURCE = REPO / "data" / "26-11-03 - Subcel det - AFM PC3 cytoskeletal targets BR1" / "roi"
+MAP = "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"
+
+
+@unittest.skipUnless((TEST_DAY / MAP).exists() and (ROI_SOURCE / MAP.replace(".jpk-force-map", ".json")).exists(),
+                     "test data not available")
+class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        day = Path(self.tmp.name)
+        try:
+            os.link(TEST_DAY / MAP, day / MAP)
+        except OSError:
+            shutil.copy2(TEST_DAY / MAP, day / MAP)
+        self.project = pj.Project.create(day, jobs=1)
+        self.project.settings["fit"]["models"] = ["Hertz", "Hertz_BEC"]
+        self.project.set_tips([pj.Tip("test", 5.0)])
+        self.project.save()
+        self.roi = self.project.roi_dir / MAP.replace(".jpk-force-map", ".json")
+        self.roi.parent.mkdir(parents=True)
+        shutil.copy2(ROI_SOURCE / self.roi.name, self.roi)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_process_resume_roi_change_and_settings_hash(self):
+        run = pipeline.process(self.project, jobs=1)
+        self.assertEqual(pipeline.pending_maps(self.project)[0], [])
+        state = json.loads((run / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["maps"][MAP]["radius_um"], 5.0)
+        self.assertIn("code_version", state)
+        # Changing the ROI marks the map for refitting; the ROI file itself is never written by the program.
+        roi = json.loads(self.roi.read_text(encoding="utf-8"))
+        self.roi.write_text(json.dumps(roi), encoding="utf-8")
+        self.assertEqual(pipeline.pending_maps(self.project)[0], [MAP])
+        # Another fit setting gives another results folder; the old one stays.
+        self.project.settings["fit"]["loss"] = "linear"
+        self.assertNotEqual(pipeline.run_dir(self.project), run)
+        self.assertTrue(run.exists())
+
+    def test_exclusions_apply_to_all_models_and_summary(self):
+        pipeline.process(self.project, jobs=1)
+        data = pipeline.load(self.project)
+        kept = data.loc[(data["model"] == "Hertz_BEC") & data["exclusion"].eq("")]
+        pixel = int(kept["pixel"].iloc[0])
+        self.project.set_manual_exclusion(MAP, pixel)
+        data = pipeline.load(self.project)
+        rows = data.loc[data["pixel"] == pixel]
+        self.assertEqual(set(rows["exclusion"]), {"manual"})
+        self.assertEqual(len(rows), 2)  # both models
+        summary = pipeline.cell_summary(self.project, data)
+        self.assertTrue({"modulus_mean_pa", "modulus_median_pa", "modulus_sd_pa", "pixels",
+                         "indentation_median_um", "setpoint_nn", "height_median_um"} <= set(summary.columns))
+        cell = int(rows["cell_id"].iloc[0])
+        cell_rows = summary.loc[summary["cell_id"] == cell]
+        self.assertEqual(set(cell_rows["excluded_manual"]), {1})
+        self.project.settings["evaluation"]["area"] = "whole_cell"
+        whole = pipeline.cell_summary(self.project)
+        self.assertGreaterEqual(whole["pixels"].sum(), summary["pixels"].sum())
+
+    def test_report_files(self):
+        import day_report
+        pipeline.process(self.project, jobs=1)
+        out = day_report.export(self.project, jobs=1)
+        for name in ("cells.csv", "cells.xlsx", "pixels.csv", "report.html"):
+            self.assertTrue((out / name).stat().st_size > 0, name)
+        text = (out / "report.html").read_text(encoding="utf-8")
+        self.assertIn("data:image/png;base64,", text)
+        self.assertNotIn(str(self.project.raw_dir), text)  # no absolute paths in the report
+
+    def test_missing_tip_is_refused(self):
+        self.project.set_tips([pj.Tip("late", 5.0, valid_from="2030-01-01T00:00")])
+        with self.assertRaisesRegex(ValueError, "no tip"):
+            pipeline.process(self.project, jobs=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
