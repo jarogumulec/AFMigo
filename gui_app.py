@@ -219,7 +219,7 @@ class SettingsTab(QWidget):
         self.contact = QComboBox()
         self.contact.addItems(["crossing", "grid", "derivative"])
         self.degree = QComboBox()
-        self.degree.addItems(["2", "3"])
+        self.degree.addItems(["0", "1", "2", "3"])
         self.loss = QComboBox()
         self.loss.addItems(["soft_l1", "linear"])
         self.window_before = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.1)

@@ -198,8 +198,8 @@ class Project:
         unknown = set(fit["models"]) - set(MODELS)
         if unknown or not fit["models"]:
             raise ValueError(f"Unknown or no models: {sorted(unknown)}")
-        if fit["baseline_degree"] not in (2, 3):
-            raise ValueError("Baseline degree must be 2 or 3")
+        if fit["baseline_degree"] not in (0, 1, 2, 3):
+            raise ValueError("Baseline degree must be 0, 1, 2 or 3")
         if fit["loss"] not in ("soft_l1", "linear"):
             raise ValueError("Loss must be soft_l1 or linear (L2)")
         if fit["contact_method"] not in ("crossing", "derivative", "grid"):
@@ -425,6 +425,7 @@ def save_tip_library(tips: list[Tip], path=None):
 
 RECOMMENDED = "Recommended (validated in this repository)"
 ATOMICJ_LIKE = "AtomicJ-like (withdraw, JKR, grid contact, L2)"
+ATOMICJ_RECOMMENDED = "AtomicJ recommended by the facility (approach, Hertz_BEC, grid contact, robust, baseline 0)"
 BUILTIN_PRESETS = {
     RECOMMENDED: {
         "fit": {key: DEFAULT_SETTINGS["fit"][key] for key in FIT_KEYS},
@@ -434,6 +435,14 @@ BUILTIN_PRESETS = {
         "fit": {**{key: DEFAULT_SETTINGS["fit"][key] for key in FIT_KEYS}, "segment": "retract",
                 "models": ["JKR", "Hertz_BEC"], "contact_method": "grid", "loss": "linear", "baseline_degree": 2},
         "evaluation": {**DEFAULT_SETTINGS["evaluation"], "primary_model": "JKR", "area": "whole_cell"},
+    },
+    # Nanobiotechnology Core Facility setting (2026-11-20): approach, Robust golden contact, Robust (HLTA) fit,
+    # Sphere (Sneddon), baseline degree 0, substrate correction. Approximated by grid contact,
+    # soft_l1, Hertz (Sneddon differs < 1 % for R = 5 µm, 0.5 µm) and Hertz_BEC (Garcia, not Dimitriadis).
+    ATOMICJ_RECOMMENDED: {
+        "fit": {**{key: DEFAULT_SETTINGS["fit"][key] for key in FIT_KEYS}, "segment": "approach",
+                "models": ["Hertz_BEC", "Hertz"], "contact_method": "grid", "loss": "soft_l1", "baseline_degree": 0},
+        "evaluation": {**DEFAULT_SETTINGS["evaluation"], "primary_model": "Hertz_BEC", "area": "whole_cell"},
     },
 }
 

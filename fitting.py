@@ -1,7 +1,7 @@
 """Fitting engine of the AFM elasticity GUI; forces and lengths use nN and µm.
 
 Independent copy of the fitting code from ``elasticity/afm_cytd.py`` (repository
-state of 2026-11-19, extended with baseline degree, loss, AtomicJ-like grid
+state of 2026-11-19, extended with baseline degree 0–3, loss, AtomicJ-like grid
 contact and segment handling). The research notebooks keep using
 ``elasticity/``; this module serves the GUI and its project pipeline only.
 """
@@ -157,6 +157,8 @@ def contact_force(indentation, coefficient, adhesion, radius_um, poisson, model,
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC")
 CONTACT_METHODS = ("crossing", "derivative", "grid")
 LOSSES = ("soft_l1", "linear")
+# 0 = constant offset and 1 = offset + tilt as in JPK DP (Baseline operation) and AtomicJ.
+BASELINE_DEGREES = (0, 1, 2, 3)
 MAX_INDENTATION_UM = None  # whole branch; depth test in CytD_analysis.ipynb showed no gain
 CHI_MAX = 0.4
 # Contact search window around the candidate (µm before, µm after).
@@ -172,8 +174,8 @@ def _check_inputs(model, substrate_um, radius_um, poisson, spring_n_m, baseline_
         raise ValueError("Invalid probe radius or Poisson ratio")
     if not np.isfinite(spring_n_m) or spring_n_m <= 0:
         raise ValueError("Invalid spring constant")
-    if baseline_degree not in (2, 3):
-        raise ValueError("Baseline degree must be 2 or 3")
+    if baseline_degree not in BASELINE_DEGREES:
+        raise ValueError("Baseline degree must be 0, 1, 2 or 3")
     if loss not in LOSSES:
         raise ValueError(f"Unknown loss: {loss}")
     if contact_method not in CONTACT_METHODS:

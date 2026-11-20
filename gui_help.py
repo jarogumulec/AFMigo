@@ -70,7 +70,8 @@ HELP = {
                        "whole branch minimising pre- plus post-contact L2 residual (window not used). derivative: "
                        "first sustained slope increase (older, tends to be early).", "Mathematics › Contact point"),
     "Baseline degree": ("Baseline degree", "Degree of the polynomial describing the force before contact (drift, "
-                        "hydrodynamic drag). 2 recommended; 3 for strongly curved baselines.",
+                        "hydrodynamic drag). 2 recommended; 3 for strongly curved baselines; 0 (offset) and 1 (offset + tilt) "
+                        "as in JPK DP and AtomicJ, for comparison.",
                         "Mathematics › Indentation"),
     "Loss (linear = L2)": ("Loss", "soft_l1 (recommended): robust least squares, spikes count less. linear: ordinary "
                            "least squares (L2), as in AtomicJ.", "Mathematics › Loss"),

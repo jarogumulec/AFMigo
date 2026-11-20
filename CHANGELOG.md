@@ -6,6 +6,10 @@ new functions. The version is set in `pyproject.toml` and `project.py`
 
 ## Unreleased (candidate 0.1.1)
 
+- Baseline degree 0 (offset) and 1 (offset + tilt) selectable, as in JPK DP and AtomicJ.
+- Manual: baseline treatment compared with JPK DP and AtomicJ (Mathematics › Contact point).
+- Preset "AtomicJ recommended by the facility": approach, Hertz_BEC + Hertz, grid contact, soft_l1,
+  baseline degree 0, whole cell.
 - Curves: warnings in the text below the plot when the pixel lies outside all
   cells (not evaluated) or on the bare dish (height above substrate < 0.5 µm:
   no measurable indentation, modulus meaningless); per model a verdict "good

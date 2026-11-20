@@ -141,6 +141,11 @@ once. Saving a changed ROI marks the map for processing.</p>
   tests documented in <code>CytD_analysis.ipynb</code>.</td></tr>
 <tr><td>AtomicJ-like</td><td>retract (withdraw); JKR and Hertz_BEC; contact <i>grid</i>; L2; whole cell. For comparison
   with earlier AtomicJ evaluations; equality with AtomicJ is not verified.</td></tr>
+<tr><td>AtomicJ recommended by the facility</td><td>approach; Hertz_BEC (primary) and Hertz; contact <i>grid</i>; loss
+  soft_l1; baseline degree 0; whole cell. Approximates the AFM core facility's AtomicJ setting (Robust golden contact,
+  Robust HLTA fit, Sphere (Sneddon), baseline degree 0, substrate correction). Not identical: Robust golden and HLTA
+  are not implemented, Hertz replaces Sneddon (difference &lt; 1 % for R = 5 µm and 0.5 µm indentation) and the
+  bottom-effect correction is Garcia, not Dimitriadis (factor up to 6 % higher at χ = 0.4).</td></tr>
 </table>
 <p><b>Load into form</b> fills the form (nothing is saved); <b>Save settings to project</b> applies it.
 <b>Save form as preset…</b> stores the form under a new name on this computer, <b>Delete preset</b> removes a user
@@ -156,8 +161,9 @@ another data folder into the form.</p>
   <a href="#math">Mathematics</a>). Several models can be fitted for comparison; one is primary.</td></tr>
 <tr><td>Contact method</td><td>crossing / grid / derivative</td><td>how the contact point is found (see
   <a href="#contact">Contact point</a>)</td></tr>
-<tr><td>Baseline degree</td><td>2 / 3</td><td>degree of the polynomial describing the force before contact (drift,
-  hydrodynamic drag, interference)</td></tr>
+<tr><td>Baseline degree</td><td>0 / 1 / 2 / 3</td><td>degree of the polynomial describing the force before contact (drift,
+  hydrodynamic drag, interference). 2 recommended; 0 (offset) and 1 (offset + tilt) correspond to JPK DP and
+  AtomicJ settings and serve for comparison.</td></tr>
 <tr><td>Loss</td><td>soft_l1 / linear (L2)</td><td>robust or ordinary least squares</td></tr>
 <tr><td>Contact window before / after</td><td>µm</td><td>range around the contact candidate in which the fitted contact
   may lie (crossing, derivative). A fitted contact at the window bound marks the fit as not good. Not used by <i>grid</i> (the fields are disabled): like AtomicJ, grid searches the whole branch from 7.5 % of its length to five points before its end.</td></tr>
@@ -270,6 +276,23 @@ unannotated cells and cell margins do not lift it. \(h = z_{contact} - z_{plane}
 <tr><td>risk</td><td>a wrong candidate outside the window cannot be corrected</td><td>a spurious residual minimum anywhere in the branch can be chosen</td></tr>
 </table>
 <p>On a 2026 DMSO test map (Hertz, approach) both gave the same moduli (median ratio 1.01, contact height difference 0.003 µm); on the retract (JKR) grid gave 16 % higher moduli. The window fields are disabled when grid is selected.</p>
+<h4>Baseline: difference to JPK Data Processing and AtomicJ</h4>
+<table>
+<tr><th></th><th>this tool</th><th>JPK DP (Baseline: Offset + Tilt, then Elasticity Fit)</th><th>AtomicJ</th></tr>
+<tr><td>baseline shape</td><td>polynomial of degree 0–3 (2 recommended)</td><td>straight line</td><td>polynomial of the selected degree</td></tr>
+<tr><td>where the baseline comes from</td><td>fitted together with contact and modulus; it is determined by the part of the
+  curve before the fitted contact, so its range moves with the contact</td><td>fitted beforehand in a fixed range
+  (% of the curve, e.g. 40–100 % of the height range, far end) and subtracted; the elasticity fit then adds only a
+  constant offset</td><td>fitted before each trial contact</td></tr>
+<tr><td>resolution</td><td>approach downsampled to 400 points</td><td>all points</td><td>all points</td></tr>
+</table>
+<p>Compared on 9 maps of one day (<code>JPK_AtomicJ_comparison_2026.ipynb</code>): with JPK's preprocessing (the line
+from 40–100 % subtracted, full resolution, constant baseline) this tool reproduces JPK DP, 98 % of pixels within ±1 %.
+With its own baseline it gives about 10 % higher moduli than JPK DP: about 7 % from the baseline treatment and 3 % from
+downsampling. A fixed range does not follow the contact and can reach into the contact region or pre-contact artefacts
+of single pixels. Which treatment is closer to the true modulus needs a reference sample of known modulus. AtomicJ's
+classical focused grid with baseline degree 2 agrees with the recommended settings within about 5 %; baseline degree 1
+lowers AtomicJ's moduli by 12 %.</p>
 <h3>Loss</h3>
 <p>The parameters minimise \(\sum_i \rho(r_i^2/f^2)\) with residuals \(r_i\). <b>linear</b> (L2): \(\rho(s) = s\).
 <b>soft_l1</b>: \(\rho(s) = 2(\sqrt{1+s} - 1)\), quadratic for small and linear for large residuals, so spikes count

@@ -148,6 +148,18 @@ class ContactFitTests(unittest.TestCase):
         self.assertTrue(np.isnan(quadratic["baseline_b3_nn"]))
         with self.assertRaises(ValueError):
             afm.fit_curve(z, force, spring, model="Hertz", baseline_degree=4)
+
+    def test_constant_and_linear_baseline(self):
+        z, force, spring, young, contact = self._synthetic()
+        t = (10 - z) / (10 - z).max()
+        quadratic = 0.015 + 0.05 * t - 0.03 * t**2
+        for degree, baseline in ((0, 0.015 + 0 * t), (1, 0.015 + 0.05 * t)):
+            for method in ("crossing", "grid"):
+                fit = afm.fit_curve(z, force - quadratic + baseline, spring, model="Hertz",
+                                    baseline_degree=degree, contact_method=method, loss="linear")
+                self.assertAlmostEqual(fit["young_pa"], young, delta=0.05 * young, msg=(degree, method))
+                self.assertAlmostEqual(fit["contact_height_um"], 10 - contact, delta=0.03, msg=(degree, method))
+                self.assertTrue(np.isnan(fit["baseline_b2_nn"]))
         with self.assertRaises(ValueError):
             afm.fit_curve(z, force, spring, model="Hertz", loss="huber")
 

@@ -32,7 +32,7 @@ uv run python afm_gui/project.py report  <folder>
 
 | Module | Content |
 |---|---|
-| `fitting.py` | fitting engine: Hertz, Hertz + BEC (Garcia), DMT, JKR; contact `crossing` (default), `derivative`, `grid` (AtomicJ-like); baseline degree 2/3; loss soft_l1/L2; approach/retract; substrate plane; ROI geometry. Independent copy of the fitting code of `elasticity/afm_cytd.py` without CytD-specific parts |
+| `fitting.py` | fitting engine: Hertz, Hertz + BEC (Garcia), DMT, JKR; contact `crossing` (default), `derivative`, `grid` (AtomicJ-like); baseline degree 0–3; loss soft_l1/L2; approach/retract; substrate plane; ROI geometry. Independent copy of the fitting code of `elasticity/afm_cytd.py` without CytD-specific parts |
 | `project.py` | `afm_project/` in the data folder: settings, map metadata, conditions, tips, CLI |
 | `pipeline.py` | parallel processing with resume, results per settings hash, exclusion categories, cell summary, viewer helpers |
 | `report.py` | cells.csv, cells.xlsx, pixels.csv, report.html |

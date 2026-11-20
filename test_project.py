@@ -67,6 +67,7 @@ class PresetTests(unittest.TestCase):
             self.assertIn(pj.RECOMMENDED, presets)
             self.assertEqual(presets[pj.RECOMMENDED]["fit"]["contact_method"], "crossing")
             self.assertEqual(presets[pj.ATOMICJ_LIKE]["fit"]["segment"], "retract")
+            self.assertEqual(presets[pj.ATOMICJ_RECOMMENDED]["fit"]["baseline_degree"], 0)
             settings = json.loads(json.dumps(pj.DEFAULT_SETTINGS))
             settings["fit"]["baseline_degree"] = 3
             pj.save_preset("mine", settings, path)
