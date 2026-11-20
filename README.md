@@ -7,6 +7,8 @@ CytD notebooks. Requirements and decisions: `../docs/gui_requirements.md`.
 
 Manual (every button and setting, mathematics): `manual.html`, also under Help > Manual in the GUI.
 
+Version history and status: `CHANGELOG.md`.
+
 ## Start
 
 - Windows: double-click `run_gui.bat` in the repository root.

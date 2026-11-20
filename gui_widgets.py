@@ -500,7 +500,7 @@ class CurvesTab(QWidget):
             if model == self.project.settings["evaluation"]["primary_model"]:
                 ax.axvline(fit["contact_height_um"], color=color, ls="--", alpha=0.6)
                 ax.plot(z, fit["baseline_nn"], color="tab:orange", lw=1, label="baseline")
-            lines.append(f"{model}: E = {fit['young_pa']:.1f} Pa, R² = {fit['r2_contact']:.2f}, "
+            lines.append(f"{model}: E = {fit['young_pa']:.1f} Pa – {self.verdict(fit)}; R² = {fit['r2_contact']:.2f}, "
                          f"RMSE/noise = {fit['rmse_over_noise']:.2f}, indentation = {fit['fit_depth_um']:.2f} µm, "
                          f"h = {fit['sample_height_um']:.2f} µm, χ = {fit['chi_max']:.2f}, flags: {fit['flags'] or '-'}")
         ax.invert_xaxis()
@@ -514,4 +514,33 @@ class CurvesTab(QWidget):
         stored = ("stored result: " + pipeline.EXCLUSION_LABELS.get(rows["exclusion"].iloc[0], rows["exclusion"].iloc[0])
                   if not rows.empty else "stored result: none (pixel outside ROI or not processed)")
         manual = "yes" if self.pixel in self.project.manual_exclusions(self.map_data["file"]) else "no"
-        self.details.setPlainText("\n".join([stored + f"; manual exclusion: {manual}"] + lines))
+        self.details.setPlainText("\n".join(self.location_notes(result) + [stored + f"; manual exclusion: {manual}"]
+                                            + lines))
+
+    def verdict(self, fit):
+        """Fit quality by the evaluation criteria of the project (as used for automatic exclusions)."""
+        limit = self.project.settings["evaluation"]["rmse_noise_max"]
+        reasons = []
+        if fit["young_pa"] <= 0 or "zero_modulus" in fit["flags"]:
+            reasons.append("nonpositive modulus")
+        if fit["rmse_over_noise"] > limit:
+            reasons.append(f"RMSE/noise > {limit:g}")
+        if "contact_at_search_bound" in fit["flags"]:
+            reasons.append("contact at window bound")
+        return "good fit" if not reasons else "would be excluded (" + ", ".join(reasons) + ")"
+
+    def location_notes(self, result):
+        """Warnings about where the pixel lies: outside all ROI, or on the bare dish."""
+        x, y = result["grid"]
+        notes = []
+        labels = self.map_data["labels"]
+        if labels is not None and labels[y, x] == 0:
+            notes.append("OUTSIDE ALL CELLS: this pixel is not evaluated; values are shown for inspection only.")
+        plane = self.map_data["plane"]
+        if plane is not None and np.isfinite(self.map_data["height"][y, x]):
+            thickness = self.map_data["height"][y, x] - plane[y, x]
+            if thickness < 0.5:
+                notes.append(f"ON THE DISH (height above substrate {thickness:.2f} µm): the tip presses on the rigid "
+                             f"dish, only the cantilever bends and there is no measurable indentation – the modulus "
+                             f"is meaningless here.")
+        return notes

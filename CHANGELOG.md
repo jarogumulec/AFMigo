@@ -1,0 +1,42 @@
+# Changelog – AFM elasticity GUI
+
+Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
+new functions. The version is set in `pyproject.toml` and `project.py`
+(`CODE_VERSION`); `build_release.py` refuses to build if they differ.
+
+## Unreleased (candidate 0.1.1)
+
+- Curves: warnings in the text below the plot when the pixel lies outside all
+  cells (not evaluated) or on the bare dish (height above substrate < 0.5 µm:
+  no measurable indentation, modulus meaningless); per model a verdict "good
+  fit" or "would be excluded (reason)" by the project's criteria.
+
+## 0.1.0 – 2026-11-20 (pre-release, testing)
+
+First test release for Windows: GitHub pre-release `v0.1.0` (commit 144af17),
+`afm-elasticity-0.1.0-windows.zip` (zip with uv; environment installed on the
+first start).
+
+- Project per data folder (`afm_project/`): tips with time ranges, conditions
+  (automatic, token, regular expression; bulk assignment), control, ROI,
+  settings, results per fit-settings hash, manual exclusions.
+- Fitting: Hertz, Hertz + bottom-effect correction (Garcia), DMT, JKR; approach
+  or retract; contact crossing (default), derivative, grid (AtomicJ-like);
+  baseline degree 2/3; loss soft_l1/L2; parallel processing with resume.
+- Evaluation: exclusion categories (nonsense, bad fit, manual) decided on the
+  primary model; areas evaluable region (h ≥ h_min), nucleus zone (12 µm) and
+  whole cell.
+- Curves viewer with modulus map of any model, height, thickness; manual
+  exclusion; Save figure with descriptive names.
+- Report: cells.csv, cells.xlsx, pixels.csv, report.html.
+- Presets (recommended, AtomicJ-like, user presets), hover help, manual
+  (`manual.html`, offline `manual_standalone.html`).
+
+Status of 0.1.0:
+
+| Item | Status |
+|---|---|
+| Windows | works (user test 2026-11-20: install from zip, processing, report) |
+| macOS | GUI tested by running through uv; release zip is Windows only |
+| Equivalence with JPK Data Processing / AtomicJ | not verified; per-pixel JPK exports of the example data with the settings used were requested from the operators (2026-11-20) |
+| Operator feedback | requested (2026-11-20), with video guide, manual and example data |
