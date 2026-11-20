@@ -207,7 +207,9 @@ def _cell_median(values, labels, cell_id):
     masked = np.where(labels == cell_id, values, np.nan)
     padded = np.pad(masked, 1, constant_values=np.nan)
     stack = np.stack([padded[dy:dy + ny, dx:dx + nx] for dy in range(3) for dx in range(3)])
-    with np.errstate(all="ignore"):
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN windows outside the cell
         smooth = np.nanmedian(stack, axis=0) if np.isfinite(stack).any() else masked
     return np.where(labels == cell_id, smooth, np.nan)
 

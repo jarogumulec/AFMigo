@@ -1,0 +1,18 @@
+[project]
+name = "afm-elasticity-gui"
+version = "0.1.0"
+description = "Desktop GUI for evaluating JPK AFM force maps (elasticity)"
+requires-python = "==3.14.*"
+# Versions pinned to those tested in the repository environment.
+dependencies = [
+    "numpy==2.5.2",
+    "scipy==1.18.1",
+    "pandas==3.0.5",
+    "matplotlib==3.11.1",
+    "afmformats==0.18.7",
+    "openpyxl==3.1.5",
+    "pyside6-essentials==6.12.0",
+]
+
+[tool.uv]
+package = false
