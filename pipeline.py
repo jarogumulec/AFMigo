@@ -322,7 +322,8 @@ def fit_pixel(project: pj.Project, map_data: dict, pixel: int) -> dict:
     fits = {}
     if curves[segment] is not None:
         z, force = curves[segment]
-        options = {**fit_options(project), "contact_max_fraction": fitting.SEGMENT_CONTACT_MAX_FRACTION[segment]}
+        options = {**fit_options(project), "contact_max_fraction": fitting.SEGMENT_CONTACT_MAX_FRACTION[segment],
+                   "min_contact_um": fitting.SEGMENT_MIN_CONTACT_UM[segment]}
         for model in fit["models"]:
             try:
                 fits[model] = fitting.fit_curve(z, force, spring, radius_um=radius, model=model,

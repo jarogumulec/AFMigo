@@ -6,6 +6,12 @@ new functions. The version is set in `pyproject.toml` and `project.py`
 
 ## Unreleased (candidate 0.1.1)
 
+- Fitting at the full recorded resolution (about 1 nm between points) instead of downsampling the approach
+  to 400 and the retract to 1000 points. Contact detection parameters are lengths in µm
+  (`DERIVATIVE_WINDOW_UM`, `SLOPE_RUN_UM`, `SLOPE_MIN_NN_PER_UM`, `CROSSING_SMOOTH_UM`, `END_GUARD_UM`,
+  `MIN_CONTACT_UM`; manual, Mathematics › Contact point). Moduli 2–5 % lower (median per pixel, two test
+  days); processing 2–4× slower (about 60–75 s per 1000 curves and 3 models on 24 cores, grid about 260 s).
+  Minimum contact travel 0.1 µm on the retract (0.2 µm approach). Times: `docs/computational_cost.md`.
 - Baseline degree 0 (offset) and 1 (offset + tilt) selectable, as in JPK DP and AtomicJ.
 - Manual: baseline treatment compared with JPK DP and AtomicJ (Mathematics › Contact point).
 - Preset "AtomicJ recommended by the facility": approach, Hertz_BEC + Hertz, grid contact, soft_l1,

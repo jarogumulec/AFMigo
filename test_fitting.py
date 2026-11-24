@@ -112,9 +112,9 @@ class ContactFitTests(unittest.TestCase):
         self.assertAlmostEqual(fit["fit_depth_um"], (0.4 * thickness) ** 2 / radius, delta=0.03)
         self.assertAlmostEqual(fit["young_pa"], young, delta=10)
 
-    def _synthetic(self, model="Hertz", adhesion=0.0, cubic=0.0, noise=0.0, seed=0):
+    def _synthetic(self, model="Hertz", adhesion=0.0, cubic=0.0, noise=0.0, seed=0, points=400):
         rng = np.random.default_rng(seed)
-        x = np.linspace(0, 3, 400)
+        x = np.linspace(0, 3, points)
         contact, young, spring = 2.0, 400.0, 0.215
         factor = (4 / 3) * np.sqrt(5) * 1e-3 / (1 - 0.5**2)
         indentation = np.maximum(x - contact, 0)
@@ -124,6 +124,18 @@ class ContactFitTests(unittest.TestCase):
         baseline = 0.015 + 0.05 * t - 0.03 * t**2 + cubic * t**3
         force = baseline + contact_force + rng.normal(0, noise, len(x)) if noise else baseline + contact_force
         return 10 - sensor_motion, force, spring, young, contact
+
+    def test_full_resolution_matches_downsampled(self):
+        # 1 nm spacing as in the raw JPK curves; contact detection works in µm, not in points.
+        for method in ("crossing", "grid"):
+            fits = []
+            for points in (400, 3001):
+                z, force, spring, young, contact = self._synthetic(noise=0.003, points=points)
+                fit = afm.fit_curve(z, force, spring, model="Hertz", contact_method=method, loss="linear")
+                self.assertAlmostEqual(fit["young_pa"], young, delta=0.05 * young, msg=(method, points))
+                self.assertAlmostEqual(fit["contact_height_um"], 10 - contact, delta=0.03, msg=(method, points))
+                fits.append(fit["young_pa"])
+            self.assertAlmostEqual(fits[0], fits[1], delta=0.03 * young, msg=method)
 
     def test_focused_grid_finds_integer_minimum(self):
         calls = []

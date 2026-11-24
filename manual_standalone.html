@@ -313,7 +313,7 @@ another data folder into the form.</p>
 <tr><th>Setting</th><th>Options</th><th>Meaning</th></tr>
 <tr><td>Segment</td><td>approach / retract</td><td>branch of the force curve that is fitted. Approach is recommended:
   the retract of living cells is strongly hysteretic (viscoelastic) and gave 2.4–3.2× higher “moduli” on test data.
-  The retract is reversed in time and fitted with the same procedure (1000 points, contact may lie at the end).</td></tr>
+  The retract is reversed in time and fitted with the same procedure (all points, contact may lie at the end).</td></tr>
 <tr><td>Models</td><td>DMT, JKR, Hertz, Hertz_BEC</td><td>contact models fitted to every pixel (see
   <a href="#math">Mathematics</a>). Several models can be fitted for comparison; one is primary.</td></tr>
 <tr><td>Contact method</td><td>crossing / grid / derivative</td><td>how the contact point is found (see
@@ -2551,8 +2551,9 @@ and the stored result of the pixel. For each model a verdict states whether the 
 
 <h2 id="math">Mathematics</h2>
 <h3>Indentation</h3>
-<p>For each curve the measured height z and force F of the segment are taken (downsampled to 400 points for the
-approach, 1000 for the retract). With <svg role="img" aria-label="x = z_0 - z" style="vertical-align:middle" xmlns:xlink="http://www.w3.org/1999/xlink" width="57.72pt" height="14.88pt" viewBox="0 0 57.72 14.88" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<p>For each curve the measured height z and force F of the segment are taken at the full recorded resolution
+(about 1 nm between points; until version 0.1.1 the approach was downsampled to 400 and the retract to 1000 points).
+With <svg role="img" aria-label="x = z_0 - z" style="vertical-align:middle" xmlns:xlink="http://www.w3.org/1999/xlink" width="57.72pt" height="14.88pt" viewBox="0 0 57.72 14.88" xmlns="http://www.w3.org/2000/svg" version="1.1">
  
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
@@ -2762,8 +2763,7 @@ z
   </g>
  </g>
 </svg>
-, a polynomial of degree 2
-or 3 in <svg role="img" aria-label="t = x/x_{max}" style="vertical-align:middle" xmlns:xlink="http://www.w3.org/1999/xlink" width="59.28pt" height="14.88pt" viewBox="0 0 59.28 14.88" xmlns="http://www.w3.org/2000/svg" version="1.1">
+, a polynomial of degree 0–3 in <svg role="img" aria-label="t = x/x_{max}" style="vertical-align:middle" xmlns:xlink="http://www.w3.org/1999/xlink" width="59.28pt" height="14.88pt" viewBox="0 0 59.28 14.88" xmlns="http://www.w3.org/2000/svg" version="1.1">
  
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
@@ -2928,7 +2928,8 @@ z
   </g>
  </g>
 </svg>
-, the indentation is</p>
+, the
+indentation is</p>
 <svg role="img" aria-label="\delta = x - x_c - \frac{F - B(t)}{k}," style="display:block;margin:0.6em auto" xmlns:xlink="http://www.w3.org/1999/xlink" width="155.73pt" height="36.93pt" viewBox="0 0 155.73 36.93" xmlns="http://www.w3.org/2000/svg" version="1.1">
  
  <defs>
@@ -6443,6 +6444,22 @@ z
  over the L candidates (7.5 % of the branch to five
   points before its end), then repeatedly half the step and narrow the interval to ±L/4 around the best point.</td></tr>
 </table>
+<h4>Contact detection parameters</h4>
+<p>All lengths are travel of the scanner in µm, so the detection does not depend on the number of points of the
+curve. The values equal the former point-based settings at the typical spacing of the formerly downsampled curves
+(16 nm per point).</p>
+<table>
+<tr><th>Parameter (<code>fitting.py</code>)</th><th>Value</th><th>Use</th><th>Former setting</th></tr>
+<tr><td><code>DERIVATIVE_WINDOW_UM</code></td><td>0.6 µm</td><td>Savitzky–Golay window (order 2) for the force slope (nN/µm)</td><td>41 points</td></tr>
+<tr><td><code>SLOPE_RUN_UM</code></td><td>0.08 µm</td><td>the slope must stay above the threshold over this travel (candidate)</td><td>5 points</td></tr>
+<tr><td><code>SLOPE_MIN_NN_PER_UM</code></td><td>0.03 nN/µm</td><td>lower bound of the slope threshold (otherwise 4 × noise of the slope)</td><td>0.0005 nN per point</td></tr>
+<tr><td><code>CROSSING_SMOOTH_UM</code></td><td>0.18 µm</td><td>smoothing of the baseline-corrected force for the crossing</td><td>11 points</td></tr>
+<tr><td><code>END_GUARD_UM</code></td><td>0.06 µm</td><td>travel at the end of the branch not accepted as contact</td><td>4 points</td></tr>
+<tr><td><code>MIN_CONTACT_UM</code></td><td>0.2 µm (retract 0.1 µm)</td><td>minimum travel after the contact entering the fit (at least 12 points); the retract unloads within a few hundred nm</td><td>12 points (retract: 12 of 1000 points)</td></tr>
+</table>
+<p>The baseline for the candidate uses the first 20 % of the points (at least 15); the grid search spans 7.5 % of the
+branch to five points before its end, as in AtomicJ. A pixel whose contact cannot be found or whose fit fails is
+recorded with the error message and excluded (category <i>nonsense</i>); processing continues with the next pixel.</p>
 <h4>Contact window: difference to AtomicJ</h4>
 <table>
 <tr><th></th><th>crossing / derivative (this tool)</th><th>grid (AtomicJ “classical focused grid”)</th></tr>
@@ -6461,15 +6478,19 @@ z
   curve before the fitted contact, so its range moves with the contact</td><td>fitted beforehand in a fixed range
   (% of the curve, e.g. 40–100 % of the height range, far end) and subtracted; the elasticity fit then adds only a
   constant offset</td><td>fitted before each trial contact</td></tr>
-<tr><td>resolution</td><td>approach downsampled to 400 points</td><td>all points</td><td>all points</td></tr>
+<tr><td>resolution</td><td>all points (until 0.1.1: approach downsampled to 400 points)</td><td>all points</td><td>all points</td></tr>
 </table>
-<p>Compared on 9 maps of one day (<code>JPK_AtomicJ_comparison_2026.ipynb</code>): with JPK's preprocessing (the line
-from 40–100 % subtracted, full resolution, constant baseline) this tool reproduces JPK DP, 98 % of pixels within ±1 %.
-With its own baseline it gives about 10 % higher moduli than JPK DP: about 7 % from the baseline treatment and 3 % from
-downsampling. A fixed range does not follow the contact and can reach into the contact region or pre-contact artefacts
+<p>Compared on two measurement days (<code>JPK_AtomicJ_comparison_2026.ipynb</code>): with JPK's preprocessing (the
+line from 40–100 % subtracted, constant baseline) this tool reproduces JPK DP, 98 % and 92 % of pixels within ±1 %.
+With its own baseline (Recommended, full resolution) it gives 9–12 % higher moduli than JPK DP (median ratio per
+pixel 0.89 and 0.92). The difference comes from about a third of the pixels, mostly thin ones, whose force rises slowly
+by 0.1–0.2 nN over 1–2 µm before the steep part: the jointly fitted quadratic baseline assigns this rise to the
+baseline, the fixed line leaves it as indentation, so the contact moves 0.2–0.6 µm earlier and the modulus drops. A
+rise of similar size is also seen above the bare dish, so it is at least partly an approach artefact. A fixed range does not follow the contact and can reach into the contact region or pre-contact artefacts
 of single pixels. Which treatment is closer to the true modulus needs a reference sample of known modulus. AtomicJ's
-classical focused grid with baseline degree 2 agrees with the recommended settings within about 5 %; baseline degree 1
-lowers AtomicJ's moduli by 12 %.</p>
+classical focused grid with baseline degree 2 agrees with the recommended settings within 1–8 % depending on the day;
+baseline degree 1 lowers AtomicJ's moduli by 12 %. Fitting at full resolution instead of the former 400 points lowered
+the moduli by 2–5 % (median per pixel) and takes 2–4 times longer.</p>
 <h3>Loss</h3>
 <p>The parameters minimise <svg role="img" aria-label="\sum_i \rho(r_i^2/f^2)" style="vertical-align:middle" xmlns:xlink="http://www.w3.org/1999/xlink" width="56.76pt" height="27.12pt" viewBox="0 0 56.76 27.12" xmlns="http://www.w3.org/2000/svg" version="1.1">
  

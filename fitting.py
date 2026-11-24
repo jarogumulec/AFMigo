@@ -46,15 +46,39 @@ class CellPolygonSelector(PolygonSelector):
 
 
 SEGMENTS = {"approach": 0, "retract": 1}
+# Both segments are fitted at the full recorded resolution (None = all points; a number
+# downsamples by picking evenly spaced points, kept only for comparisons). Until 2026-11-23 the
+# approach was downsampled to 400 and the retract to 1000 points.
+SEGMENT_POINTS = {"approach": None, "retract": None}
 # The retract unloads within a few hundred nm before the turnaround, so its contact lies at the
-# very end of the reversed curve: more points and no 95 % cap on the contact position.
-# 1000 and 2000 points gave the same moduli on 2026 data; cropping the curve shifted them.
-SEGMENT_POINTS = {"approach": 400, "retract": 1000}
+# very end of the reversed curve: no 95 % cap on the contact position.
 SEGMENT_CONTACT_MAX_FRACTION = {"approach": 0.95, "retract": 1.0}
 
+# Contact detection in physical units (µm of scanner travel), independent of the number of points.
+# The values equal the former point-based settings at the typical spacing of the downsampled
+# curves (16 nm; 12.5 nm on 2021 and 20 nm on 2026 data); the raw spacing is about 1 nm.
+DERIVATIVE_WINDOW_UM = 0.6     # Savitzky-Golay window for the force slope (former 41 points)
+SLOPE_RUN_UM = 0.08            # slope must stay above threshold over this travel (former 5 points)
+SLOPE_MIN_NN_PER_UM = 0.03     # lower bound of the slope threshold (former 0.0005 nN per point)
+CROSSING_SMOOTH_UM = 0.18      # smoothing of the baseline-corrected force for crossing (former 11 points)
+END_GUARD_UM = 0.06            # travel at the end of the branch not used as contact (former 4 points)
+MIN_CONTACT_UM = 0.2           # minimum travel after the contact that enters the fit (former 12 points)
+# The retract unloads within a few hundred nm: 0.1 µm equals the former 12 of 1000 points.
+SEGMENT_MIN_CONTACT_UM = {"approach": MIN_CONTACT_UM, "retract": 0.1}
 
-def curve_arrays(curve, limit=400, segment="approach"):
-    """Force (nN) and measured height (µm) of one segment, downsampled.
+
+def points_for(x, length_um, minimum=3, odd=False):
+    """Number of points covering ``length_um`` of travel on the sampling of ``x`` (µm)."""
+    spacing = (np.max(x) - np.min(x)) / max(len(x) - 1, 1)
+    count = max(minimum, int(round(length_um / spacing)) if spacing > 0 else minimum)
+    count = min(count, len(x) if not odd or len(x) % 2 else len(x) - 1)
+    if odd and count % 2 == 0:
+        count -= 1
+    return count
+
+
+def curve_arrays(curve, limit=None, segment="approach"):
+    """Force (nN) and measured height (µm) of one segment at full resolution (``limit``: downsample).
 
     The retract is reversed in time, so that it runs from the free cantilever
     towards the maximum force like the approach and passes the same fit.
@@ -66,7 +90,9 @@ def curve_arrays(curve, limit=400, segment="approach"):
         z, force = z[::-1], force[::-1]
     if len(z) < 40 or not np.isfinite(z).all() or not np.isfinite(force).all():
         raise ValueError(f"Invalid or too short {segment} curve")
-    indices = np.linspace(0, len(z) - 1, min(len(z), limit), dtype=int)
+    if limit is None or limit >= len(z):
+        return z, force
+    indices = np.linspace(0, len(z) - 1, limit, dtype=int)
     return z[indices], force[indices]
 
 
@@ -85,19 +111,23 @@ def initial_contact(z, force, method="crossing", baseline_degree=2):
     where the smoothed baseline-corrected force is still inside the baseline
     noise band (3 sigma). Transient spikes return to the band and are skipped.
     The crossing lies slightly after the true contact; the fit refines it.
+    Window lengths are given in µm of travel (constants above), so the result
+    does not depend on the number of points of the curve.
     """
     x = z[0] - z
     if x[-1] <= 0:
         raise ValueError("Unexpected approach height direction")
     t = x / np.max(x)
     n = max(15, len(x) // 5)
-    window = min(41, len(x) if len(x) % 2 else len(x) - 1)
-    derivative = savgol_filter(force, window, 2, deriv=1)
+    spacing = np.max(x) / max(len(x) - 1, 1)
+    window = points_for(x, DERIVATIVE_WINDOW_UM, minimum=5, odd=True)
+    derivative = savgol_filter(force, window, 2, deriv=1, delta=spacing)  # nN/µm
     slope = np.median(derivative[:n])
     slope_noise = 1.4826 * np.median(np.abs(derivative[:n] - slope))
-    above = derivative > slope + max(4 * slope_noise, 0.0005)
-    run = np.convolve(above.astype(int), np.ones(5, dtype=int), mode="valid")
-    candidates = np.flatnonzero((run == 5) & (np.arange(len(run)) >= n))
+    above = derivative > slope + max(4 * slope_noise, SLOPE_MIN_NN_PER_UM)
+    length = points_for(x, SLOPE_RUN_UM, minimum=3)
+    run = np.convolve(above.astype(int), np.ones(length, dtype=int), mode="valid")
+    candidates = np.flatnonzero((run == length) & (np.arange(len(run)) >= n))
     if not len(candidates):
         raise ValueError("No sustained force slope increase above baseline noise")
     contact = int(candidates[0])
@@ -106,10 +136,11 @@ def initial_contact(z, force, method="crossing", baseline_degree=2):
         return contact, baseline, noise
     if method != "crossing":
         raise ValueError(f"Unknown contact method: {method}")
-    smooth_window = min(11, window)
+    smooth_window = min(points_for(x, CROSSING_SMOOTH_UM, minimum=3, odd=True), window)
+    guard = points_for(x, END_GUARD_UM, minimum=4)
     for _ in range(2):
         residual = savgol_filter(force - np.polyval(baseline, t), smooth_window, 1)
-        inside = np.flatnonzero(residual[:len(x) - 4] <= 3 * max(noise, 1e-6))
+        inside = np.flatnonzero(residual[:len(x) - guard] <= 3 * max(noise, 1e-6))
         crossing = int(inside[-1]) + 1 if len(inside) else contact
         if crossing < n:
             break
@@ -188,7 +219,7 @@ def _summary(z, force, model, radius_um, poisson, substrate_um, coefficient, adh
     """Quality measures, flags and the result dictionary shared by all contact methods."""
     indentation = np.maximum(displacement, 0)
     in_contact = (displacement >= 0) & (np.arange(len(z)) < k)
-    if in_contact.sum() < 12:
+    if in_contact.sum() < points_for(z, settings.get("min_contact_um", MIN_CONTACT_UM), minimum=12):
         raise ValueError("Insufficient contact points")
     residual = force - fitted_force
     sst = np.sum((force[in_contact] - force[in_contact].mean()) ** 2)
@@ -236,7 +267,7 @@ def _summary(z, force, model, radius_um, poisson, substrate_um, coefficient, adh
 
 def fit_curve(z, force, spring_n_m, radius_um=RADIUS_UM, poisson=POISSON, model="Hertz_BEC",
               max_indentation_um=MAX_INDENTATION_UM, substrate_um=None, contact_method="crossing",
-              contact_window_um=CONTACT_WINDOW_UM, chi_limit=None, contact_max_fraction=0.95,
+              contact_window_um=CONTACT_WINDOW_UM, chi_limit=None, contact_max_fraction=0.95, min_contact_um=MIN_CONTACT_UM,
               baseline_degree=2, loss="soft_l1"):
     """Fit a polynomial baseline and a spherical contact model to one branch.
 
@@ -261,6 +292,7 @@ def fit_curve(z, force, spring_n_m, radius_um=RADIUS_UM, poisson=POISSON, model=
         "chi_limit": np.nan if chi_limit is None else chi_limit,
         "baseline_degree": baseline_degree,
         "loss": loss,
+        "min_contact_um": min_contact_um,
     }
     if contact_method == "grid":
         return _fit_grid(z, force, spring_n_m, radius_um, poisson, model, max_indentation_um,
@@ -268,7 +300,7 @@ def fit_curve(z, force, spring_n_m, radius_um=RADIUS_UM, poisson=POISSON, model=
     contact, baseline, noise = initial_contact(z, force, contact_method, baseline_degree)
     x = z[0] - z
     t = x / np.max(x)
-    if x[-1] <= 0 or contact >= len(x) - 4:
+    if x[-1] <= 0 or contact >= len(x) - points_for(x, END_GUARD_UM, minimum=4):
         raise ValueError("Too few points after the contact candidate")
     x0 = float(x[contact])
     max_x = float(np.max(x))
@@ -308,7 +340,7 @@ def fit_curve(z, force, spring_n_m, radius_um=RADIUS_UM, poisson=POISSON, model=
             return len(x)
         displacement, _ = indentation_of(p)
         deep = np.flatnonzero(displacement > limit)
-        return len(x) if not len(deep) else max(int(deep[0]), contact + 12)
+        return len(x) if not len(deep) else max(int(deep[0]), contact + points_for(x, min_contact_um, minimum=12))
 
     k = cut(np.asarray(p0, dtype=float))
     for _ in range(6):
@@ -398,7 +430,7 @@ def _fit_grid(z, force, spring_n_m, radius_um, poisson, model, max_indentation_u
             if chi_limit is not None and substrate_um is not None:
                 limit = min(limit, (chi_limit * max(z[j] - substrate_um, 0.0)) ** 2 / radius_um)
             keep = delta <= limit
-            keep[:12] = True
+            keep[:points_for(x, settings["min_contact_um"], minimum=12)] = True
             f, delta = f[keep], delta[keep]
         positive = np.maximum(delta, 0)
         height = None if substrate_um is None else z[j] - substrate_um
@@ -637,7 +669,8 @@ def fit_map(path, roi_dir, radius_um=RADIUS_UM, models=MODELS, segment="approach
         for model in models:
             row = {**common, "model": model}
             try:
-                options = {"contact_max_fraction": SEGMENT_CONTACT_MAX_FRACTION[segment], **fit_options}
+                options = {"contact_max_fraction": SEGMENT_CONTACT_MAX_FRACTION[segment],
+                           "min_contact_um": SEGMENT_MIN_CONTACT_UM[segment], **fit_options}
                 result = fit_curve(z, force, info["spring_n_m"], radius_um=radius_um, model=model,
                                    substrate_um=float(context["plane"][y, x]), **options)
                 row.update({k: v for k, v in result.items() if not isinstance(v, np.ndarray)})
