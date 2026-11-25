@@ -65,7 +65,9 @@ and results are stored with the data. Units throughout: force nN, length µm, mo
   <b>Save ROI</b></td></tr>
 <tr><td><code>afm_project/results/&lt;hash&gt;/</code></td><td>fit results; one folder per combination of fit
   settings and tip radii (the hash). Changing fit settings creates a new folder, old results stay.
-  <code>run.json</code> records code version, settings, tip and an ROI fingerprint per map.</td></tr>
+  <code>run.json</code> records code version, settings, tip and an ROI fingerprint per map. The release version
+  that fitted a map is stored with it (from 0.2.0). After an update the results are kept: the Run tab names the maps
+  fitted by an older version, and <b>refit all</b> recomputes them. The report states the versions.</td></tr>
 <tr><td><code>afm_project/report/&lt;hash&gt;/</code></td><td>exports and HTML report; <code>figures/</code> is the
   default folder for <b>Save figure…</b></td></tr>
 <tr><td><code>afm_project/cache/</code></td><td>height previews (speed only; can be deleted)</td></tr>
@@ -2564,7 +2566,7 @@ and the stored result of the pixel. For each model a verdict states whether the 
 <h2 id="math">Mathematics</h2>
 <h3>Indentation</h3>
 <p>For each curve the measured height z and force F of the segment are taken at the full recorded resolution
-(about 1 nm between points; until version 0.1.1 the approach was downsampled to 400 and the retract to 1000 points).
+(about 1 nm between points; until version 0.2.0 the approach was downsampled to 400 and the retract to 1000 points).
 With <svg role="img" aria-label="x = z_0 - z" style="vertical-align:middle" xmlns:xlink="http://www.w3.org/1999/xlink" width="57.72pt" height="14.88pt" viewBox="0 0 57.72 14.88" xmlns="http://www.w3.org/2000/svg" version="1.1">
  
  <defs>
@@ -7189,7 +7191,7 @@ adhesion. Details: <code>elasticity_04_retract_adhesion_BEC_chi_order.ipynb</cod
   curve before the fitted contact, so its range moves with the contact</td><td>fitted beforehand in a fixed range
   (% of the curve, e.g. 40–100 % of the height range, far end) and subtracted; the elasticity fit then adds only a
   constant offset</td><td>fitted before each trial contact</td></tr>
-<tr><td>resolution</td><td>all points (until 0.1.1: approach downsampled to 400 points)</td><td>all points</td><td>all points</td></tr>
+<tr><td>resolution</td><td>all points (until 0.2.0: approach downsampled to 400 points)</td><td>all points</td><td>all points</td></tr>
 </table>
 <p>Compared on two measurement days (<code>validation_01_GUI_vs_JPK_AtomicJ_2026.ipynb</code>): with JPK's preprocessing (the
 line from 40–100 % subtracted, constant baseline) this tool reproduces JPK DP, 98 % and 92 % of pixels within ±1 %.

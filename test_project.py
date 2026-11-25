@@ -81,6 +81,14 @@ class PresetTests(unittest.TestCase):
 
 
 class TipTests(unittest.TestCase):
+    def test_settings_warning_for_hertz_on_retract(self):
+        settings = {"fit": {"segment": "approach"}, "evaluation": {"primary_model": "Hertz_BEC"}}
+        self.assertEqual(pj.settings_warnings(settings), [])
+        settings["fit"]["segment"] = "retract"
+        self.assertEqual(len(pj.settings_warnings(settings)), 1)
+        settings["evaluation"]["primary_model"] = "JKR"
+        self.assertEqual(pj.settings_warnings(settings), [])
+
     def test_validation(self):
         with self.assertRaises(ValueError):
             pj.Tip("x", 0).validate()

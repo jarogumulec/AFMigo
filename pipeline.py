@@ -128,12 +128,29 @@ def process(project: pj.Project, jobs=None, force=False, progress=None) -> Path:
             if warning:
                 state["map_warnings"][name] = warning
             state["maps"][name] = {"roi_hash": roi_hash(project.roi_dir / f"{Path(name).stem}.json"),
+                                   "code_version": pj.CODE_VERSION,
                                    "tip": tips.loc[name, "tip"], "radius_um": float(tips.loc[name, "radius_um"]),
                                    "fitted": datetime.now().isoformat(timespec="seconds")}
             pj._write_json(state_path, state)  # after each map: an interrupted run resumes
             if progress:
                 progress(done, len(job_list), name)
     return run
+
+
+def fitted_versions(project: pj.Project) -> dict[str, str]:
+    """Release version that fitted each map of the current run ('before 0.2.0' if not recorded).
+
+    Results are kept when the program is updated; maps fitted by another version
+    are only reported (``outdated_maps``) and refitted with 'refit all'.
+    """
+    path = run_dir(project) / "run.json"
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {name: entry.get("code_version", "before 0.2.0") for name, entry in state.get("maps", {}).items()}
+
+
+def outdated_maps(project: pj.Project) -> dict[str, str]:
+    """Maps of the current run fitted by a release other than this one: {map: version}."""
+    return {name: version for name, version in fitted_versions(project).items() if version != pj.CODE_VERSION}
 
 
 def run_messages(run: Path) -> list[str]:

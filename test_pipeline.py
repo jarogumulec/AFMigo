@@ -41,6 +41,14 @@ class PipelineTests(unittest.TestCase):
         state = json.loads((run / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(state["maps"][MAP]["radius_um"], 5.0)
         self.assertIn("code_version", state)
+        # Release version per map; results of an older version are kept and only reported.
+        self.assertEqual(state["maps"][MAP]["code_version"], pipeline.pj.CODE_VERSION)
+        self.assertEqual(pipeline.outdated_maps(self.project), {})
+        old = json.loads((run / "run.json").read_text(encoding="utf-8"))
+        del old["maps"][MAP]["code_version"]
+        (run / "run.json").write_text(json.dumps(old), encoding="utf-8")
+        self.assertEqual(pipeline.outdated_maps(self.project), {MAP: "before 0.2.0"})
+        self.assertEqual(pipeline.pending_maps(self.project)[0], [])
         # Changing the ROI marks the map for refitting; the ROI file itself is never written by the program.
         roi = json.loads(self.roi.read_text(encoding="utf-8"))
         self.roi.write_text(json.dumps(roi), encoding="utf-8")

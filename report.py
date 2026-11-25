@@ -186,7 +186,9 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
     body = [
         f"<h1>AFM elasticity – {html.escape(dataset)}</h1>",
         f"<p>Generated {datetime.now():%Y-%m-%d %H:%M}, code {html.escape(pipeline.code_version())}, "
-        f"results {project.fit_hash()}. Unit of a box-plot point: cell (median of its kept pixels). "
+        f"results {project.fit_hash()}, maps fitted by "
+        f"{html.escape(', '.join(f'{v} ({n})' for v, n in pd.Series(pipeline.fitted_versions(project)).value_counts().items()) or '-')}. "
+        f"Unit of a box-plot point: cell (median of its kept pixels). "
         f"Exclusions are decided on {primary} and apply to all models. Area: {evaluation['area']}; "
         f"cells with fewer than {evaluation['min_cell_pixels']} pixels are not evaluated.</p>",
         "<h2>Settings</h2><table class='t'><tr><th colspan=2>fit</th></tr>" + kv(fit)

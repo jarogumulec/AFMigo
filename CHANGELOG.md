@@ -4,16 +4,22 @@ Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
 new functions. The version is set in `pyproject.toml` and `project.py`
 (`CODE_VERSION`); `build_release.py` refuses to build if they differ.
 
-## Unreleased (candidate 0.1.1)
+## 0.2.0 – 2026-11-25 (pre-release, testing)
 
+Results differ from 0.1.0 (full resolution: moduli 2–5 % lower). Projects of 0.1.0 open unchanged; their
+results are kept and marked as fitted by an older version until refitted with 'refit all'.
+
+- Release version stored per fitted map (run.json); the Run tab names maps fitted by an older version, the
+  report lists the versions. Version shown in the window title and in Help › About.
+- Settings: warning when the retract is evaluated with a Hertz model as primary (not meaningful when the
+  retract shows adhesion).
+- Release for Windows and macOS (separate zips, launcher `AFM elasticity.command` on macOS).
 - Manual: baseline under the contact part (crossing extrapolates the polynomial, grid keeps the constant level,
   as AtomicJ) and fitting the retract when the curves show adhesion (Mathematics › Contact point).
-
 - Maps with fewer than 10 background pixels are processed instead of failing: horizontal substrate plane
   (no background pixel: no substrate, Hertz_BEC not fitted), warning in the log, in Curves and per pixel
   (`substrate_warning`). A map that fails no longer stops processing of the others; errors and warnings per
   map are stored in run.json and shown after processing.
-
 - New model Hertz_BEC_Dimitriadis: Hertz with the Dimitriadis 2002 bottom-effect correction (chi^4 sign
   corrected), off by default, for comparison with Hertz_BEC (Garcia 2018, recommended).
 - Map step (scan size / number of points) stored per map and shown in the map list, cells table and report:

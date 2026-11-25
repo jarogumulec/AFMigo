@@ -36,7 +36,10 @@ PROJECT_DIR = "afm_project"
 SETTINGS_FILE = "project.json"
 MAPS_FILE = "maps.csv"
 SCHEMA_VERSION = 1
-CODE_VERSION = "0.1.0"
+CODE_VERSION = "0.2.0"
+CODE_VERSION_NOTE = ("pre-release for testing, 2026-11-25: fitting at full resolution, Dimitriadis model, "
+                     "map step, delta/h, nominal k check, maps with few background pixels")
+HERTZ_MODELS = ("Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 # Fitted by default; Hertz_BEC_Dimitriadis is optional (comparison with Garcia).
@@ -507,6 +510,18 @@ def delete_preset(name, path=None):
         raise KeyError(f"No preset {name!r}")
     del user[name]
     _write_json(path, user)
+
+
+def settings_warnings(settings: dict) -> list[str]:
+    """Settings that are allowed but usually not meaningful (shown when settings are saved)."""
+    warnings = []
+    fit, evaluation = settings["fit"], settings["evaluation"]
+    if fit["segment"] == "retract" and evaluation["primary_model"] in HERTZ_MODELS:
+        warnings.append(f"Retract with primary model {evaluation['primary_model']}: when the retract shows adhesion "
+                        "(a dip below the baseline before the contact), Hertz cannot describe the negative force and "
+                        "its modulus is too high; the contact on such a retract is not well defined. For the elastic "
+                        "modulus use the approach (preset Recommended). Manual: Mathematics > Contact point.")
+    return warnings
 
 
 def apply_preset(project, preset: dict):

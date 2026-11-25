@@ -405,6 +405,8 @@ class SettingsTab(QWidget):
             QMessageBox.warning(self, "Settings", str(exc))
             return
         self.update_hash()
+        for warning in pj.settings_warnings(self.project.settings):
+            QMessageBox.information(self, "Settings", warning)
         self.on_change()
 
 
@@ -423,6 +425,10 @@ class RunTab(QWidget):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(2000)
+        self.version_note = QLabel()
+        self.version_note.setWordWrap(True)
+        self.version_note.setStyleSheet("color: #a05000;")
+        self.version_note.hide()
         self.summary = QTableView()
         self.summary_model = PandasModel()
         self.summary.setModel(self.summary_model)
@@ -434,6 +440,7 @@ class RunTab(QWidget):
         layout.addLayout(buttons)
         layout.addWidget(self.progress)
         layout.addWidget(self.log, stretch=1)
+        layout.addWidget(self.version_note)
         layout.addWidget(QLabel("Cells (primary model, kept pixels in the evaluated area):"))
         layout.addWidget(self.summary, stretch=3)
         self.process_button.clicked.connect(self.process)
@@ -506,7 +513,20 @@ class RunTab(QWidget):
         if self.report_path and self.report_path.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.report_path)))
 
+    def refresh_version_note(self):
+        outdated = pipeline.outdated_maps(self.window.project)
+        if not outdated:
+            self.version_note.hide()
+            return
+        versions = ", ".join(sorted(set(outdated.values())))
+        self.version_note.setText(
+            f"{len(outdated)} maps were fitted by an older version ({versions}); their results are kept and shown. "
+            f"To recompute them with {pj.CODE_VERSION}, tick 'refit all' and process (results can differ, "
+            "see Help > About).")
+        self.version_note.show()
+
     def refresh_summary(self):
+        self.refresh_version_note()
         project, results = self.window.project, self.window.results
         if results is None:
             self.summary_model.set_frame(pd.DataFrame({"": ["No results for the current settings."]}))
@@ -529,7 +549,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(f"{APP_NAME} {pj.CODE_VERSION}")
         self.project = None
         self.results = None
         self.map_cache = {}
@@ -605,7 +625,10 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(MANUAL)))
 
     def about(self):
-        QMessageBox.about(self, APP_NAME, f"{APP_NAME} {pipeline.code_version()}\nProject format {pj.SCHEMA_VERSION}")
+        QMessageBox.about(self, APP_NAME, f"{APP_NAME} {pj.CODE_VERSION} ({pj.CODE_VERSION_NOTE}).\n\n"
+                          f"Code {pipeline.code_version()}, project format {pj.SCHEMA_VERSION}.\n"
+                          "Changes between versions: CHANGELOG.md next to the program. Results of maps fitted by "
+                          "an older version are kept; the Run tab lists them and 'refit all' recomputes them.")
 
     # project
     def open_dialog(self):
@@ -645,7 +668,7 @@ class MainWindow(QMainWindow):
         self.project = project
         self.map_cache.clear()
         self.current_file = None
-        self.setWindowTitle(f"{APP_NAME} – {project.root.parent}")
+        self.setWindowTitle(f"{APP_NAME} {pj.CODE_VERSION} – {project.root.parent}")
         self.tabs.setEnabled(True)
         self.tips.show_project(project)
         self.settings.show_project(project)
