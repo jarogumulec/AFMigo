@@ -6,6 +6,9 @@ new functions. The version is set in `pyproject.toml` and `project.py`
 
 ## Unreleased (candidate 0.1.1)
 
+- Manual: baseline under the contact part (crossing extrapolates the polynomial, grid keeps the constant level,
+  as AtomicJ) and fitting the retract when the curves show adhesion (Mathematics › Contact point).
+
 - Maps with fewer than 10 background pixels are processed instead of failing: horizontal substrate plane
   (no background pixel: no substrate, Hertz_BEC not fitted), warning in the log, in Curves and per pixel
   (`substrate_warning`). A map that fails no longer stops processing of the others; errors and warnings per

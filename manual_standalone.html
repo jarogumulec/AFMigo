@@ -7166,6 +7166,21 @@ recorded with the error message and excluded (category <i>nonsense</i>); process
 <tr><td>risk</td><td>a wrong candidate outside the window cannot be corrected</td><td>a spurious residual minimum anywhere in the branch can be chosen</td></tr>
 </table>
 <p>On a 2026 DMSO test map (Hertz, approach) both gave the same moduli (median ratio 1.01, contact height difference 0.003 µm); on the retract (JKR) grid gave 16 % higher moduli. The window fields are disabled when grid is selected.</p>
+<p><b>Baseline under the contact part</b> (orange line in Curves and in the report figures). With crossing and
+derivative the baseline polynomial continues under the contact part; with grid it stays at the constant level it has
+at the contact, as in AtomicJ. Both are conventions, not errors: the baseline is known only before the contact, and
+what it does under the contact is an assumption. A polynomial of degree 2 or 3 extrapolated beyond the range it was
+fitted to can bend quickly, so the constant level is the more cautious choice; JPK DP extends a straight line.</p>
+<p><b>Retract with adhesion.</b> On the retract (reversed in time) an adhesive well lies just before the contact: the
+tip pulls the cell surface up, the indentation is negative. The contact models describe the force only for positive
+indentation, and the baseline, fitted together with the contact, can bend into the well. Hertz, which cannot produce a
+negative force, then reproduces the well with the bent baseline and its modulus is too high (example, fibronectin-coated
+tip: Hertz 773 Pa, JKR 529 Pa, approach 505 Pa). DMT (Hertz minus a constant adhesive force, step at the contact)
+follows a sharp detachment. JKR is implemented, as in AtomicJ, only on the branch with positive indentation; the full JKR
+under displacement control continues to negative indentation until pull-off. Gradual detachment with membrane tethers
+(specific adhesion) is described by none of them, and the contact point on such a retract is not defined. For the
+elastic modulus use the approach (preset Recommended); Hertz on the retract is not meaningful when the curves show
+adhesion. Details: <code>elasticity_04_retract_adhesion_BEC_chi_order.ipynb</code> in the repository.</p>
 <h4>Baseline: difference to JPK Data Processing and AtomicJ</h4>
 <table>
 <tr><th></th><th>this tool</th><th>JPK DP (Baseline: Offset + Tilt, then Elasticity Fit)</th><th>AtomicJ</th></tr>
@@ -7176,7 +7191,7 @@ recorded with the error message and excluded (category <i>nonsense</i>); process
   constant offset</td><td>fitted before each trial contact</td></tr>
 <tr><td>resolution</td><td>all points (until 0.1.1: approach downsampled to 400 points)</td><td>all points</td><td>all points</td></tr>
 </table>
-<p>Compared on two measurement days (<code>JPK_AtomicJ_comparison_2026.ipynb</code>): with JPK's preprocessing (the
+<p>Compared on two measurement days (<code>validation_01_GUI_vs_JPK_AtomicJ_2026.ipynb</code>): with JPK's preprocessing (the
 line from 40–100 % subtracted, constant baseline) this tool reproduces JPK DP, 98 % and 92 % of pixels within ±1 %.
 With its own baseline (Recommended, full resolution) it gives 9–12 % higher moduli than JPK DP (median ratio per
 pixel 0.89 and 0.92). The difference comes from about a third of the pixels, mostly thin ones, whose force rises slowly
