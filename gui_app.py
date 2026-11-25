@@ -110,9 +110,9 @@ class TipsTab(QWidget):
         super().__init__()
         self.project = None
         self.on_change = on_change
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["name", "radius (µm)", "batch", "note", "valid from (ISO)",
-                                              "valid to (ISO)"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["name", "radius (µm)", "nominal k (N/m)", "batch", "note",
+                                              "valid from (ISO)", "valid to (ISO)"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.assignment = QTableView()
         self.assignment_model = PandasModel()
@@ -128,7 +128,9 @@ class TipsTab(QWidget):
         layout = QVBoxLayout(self)
         note = QLabel("Tips used for these maps (sphere radius from the box). Leave the time range empty for a "
                       "single tip; with several tips set the ranges so that each map falls into exactly one "
-                      "(format 2026-11-03T12:30). Spring constant and sensitivity are read from each JPK file.")
+                      "(format 2026-11-03T12:30). Spring constant and sensitivity are read from each JPK file; "
+                      "with the nominal k of the cantilever filled in, maps whose calibrated k differs more "
+                      "than 2× are flagged (wrong tip record).")
         note.setWordWrap(True)
         layout.addWidget(note)
         layout.addLayout(buttons)
@@ -146,16 +148,18 @@ class TipsTab(QWidget):
     def _append(self, tip):
         row = self.table.rowCount()
         self.table.insertRow(row)
-        for column, value in enumerate([tip.name, tip.radius_um, tip.batch, tip.note, tip.valid_from or "",
-                                        tip.valid_to or ""]):
+        nominal = "" if tip.nominal_k_n_m is None else tip.nominal_k_n_m
+        for column, value in enumerate([tip.name, tip.radius_um, nominal, tip.batch, tip.note,
+                                        tip.valid_from or "", tip.valid_to or ""]):
             self.table.setItem(row, column, QTableWidgetItem(str(value)))
 
     def _tips(self):
         tips = []
         for row in range(self.table.rowCount()):
-            cell = [self.table.item(row, c).text().strip() if self.table.item(row, c) else "" for c in range(6)]
-            tips.append(pj.Tip(cell[0], float(cell[1].replace(",", ".")), batch=cell[2], note=cell[3],
-                               valid_from=cell[4] or None, valid_to=cell[5] or None))
+            cell = [self.table.item(row, c).text().strip() if self.table.item(row, c) else "" for c in range(7)]
+            nominal = float(cell[2].replace(",", ".")) if cell[2] else None
+            tips.append(pj.Tip(cell[0], float(cell[1].replace(",", ".")), batch=cell[3], note=cell[4],
+                               valid_from=cell[5] or None, valid_to=cell[6] or None, nominal_k_n_m=nominal))
         return tips
 
     def add_row(self):
@@ -462,8 +466,15 @@ class RunTab(QWidget):
 
         def done(run):
             self.busy(False)
+            messages = pipeline.run_messages(run)
+            for line in messages:
+                self.log.appendPlainText(line)
             self.log.appendPlainText(f"Done: {run}")
             self.window.results_changed()
+            if messages:
+                errors = sum(line.startswith("ERROR") for line in messages)
+                QMessageBox.warning(self, "Processing", f"{errors} maps failed, {len(messages) - errors} maps "
+                                    "with warnings (see the log). Maps with warnings were evaluated.")
 
         def failed(message):
             self.busy(False)
@@ -512,7 +523,8 @@ class RunTab(QWidget):
 # --- main window -----------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
-    MAP_COLUMNS = ["time", "file", "condition", "control", "tip", "setpoint (nN)", "speed (µm/s)", "ROI", "status"]
+    MAP_COLUMNS = ["time", "file", "condition", "control", "tip", "setpoint (nN)", "speed (µm/s)", "step (µm)",
+                   "ROI", "status"]
     FILE, CONDITION = 1, 2
 
     def __init__(self):
@@ -679,7 +691,7 @@ class MainWindow(QMainWindow):
             tip = tips["tip"].get(item.file) if item.file in tips.index else None
             values = [f"{item.acquired:%H:%M}", item.file, item.condition, "yes" if item.control else "",
                       tip or "– none –", f"{item.setpoint_nn:.2f}", f"{item.speed_approach_um_s:.0f}",
-                      "yes" if annotated else "", status]
+                      f"{item.step_x_um:.2f}", "yes" if annotated else "", status]
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
                 if column != self.CONDITION:

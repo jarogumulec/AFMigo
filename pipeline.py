@@ -49,11 +49,13 @@ def _fit_job(job):
     path, roi_dir, radius, models, segment, condition, options, out_dir = job
     rows = fitting.fit_map(Path(path), Path(roi_dir), radius, tuple(models), segment=segment,
                        condition_name=condition, **options)
+    warning = ""
     for model, model_rows in rows.items():
         folder = Path(out_dir) / segment / model
         folder.mkdir(parents=True, exist_ok=True)
         pd.DataFrame(model_rows).to_csv(folder / f"{Path(path).stem}.csv", index=False)
-    return Path(path).name
+        warning = warning or next((r.get("substrate_warning", "") for r in model_rows), "")
+    return Path(path).name, warning
 
 
 def fit_options(project: pj.Project) -> dict:
@@ -82,7 +84,10 @@ def process(project: pj.Project, jobs=None, force=False, progress=None) -> Path:
     """Fit all annotated maps that are missing or whose ROI changed.
 
     ``progress(done, total, map_name)`` is called after each map. Raises if a
-    map has no tip assigned. Returns the run folder.
+    map has no tip assigned. A map that fails does not stop the others: its
+    error, and warnings such as too few background pixels, are stored in
+    run.json (``map_errors``, ``map_warnings``; see ``run_messages``). Returns
+    the run folder.
     """
     project.validate()
     run = run_dir(project)
@@ -102,10 +107,26 @@ def process(project: pj.Project, jobs=None, force=False, progress=None) -> Path:
     run.mkdir(parents=True, exist_ok=True)
     job_list = [(str(project.raw_dir / f), str(project.roi_dir), float(tips.loc[f, "radius_um"]), fit["models"],
                  fit["segment"], project.settings["maps"][f], options, str(run)) for f in pending]
+    state.setdefault("map_errors", {})
+    state.setdefault("map_warnings", {})
+    for f in pending:
+        state["map_errors"].pop(f, None)
+        state["map_warnings"].pop(f, None)
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(_fit_job, job): job[0] for job in job_list}
+        futures = {pool.submit(_fit_job, job): Path(job[0]).name for job in job_list}
         for done, future in enumerate(as_completed(futures), start=1):
-            name = future.result()
+            try:
+                name, warning = future.result()
+            except Exception as exc:  # one bad map must not stop the run
+                name = futures[future]
+                state["map_errors"][name] = f"{type(exc).__name__}: {exc}"
+                state["maps"].pop(name, None)
+                pj._write_json(state_path, state)
+                if progress:
+                    progress(done, len(job_list), name)
+                continue
+            if warning:
+                state["map_warnings"][name] = warning
             state["maps"][name] = {"roi_hash": roi_hash(project.roi_dir / f"{Path(name).stem}.json"),
                                    "tip": tips.loc[name, "tip"], "radius_um": float(tips.loc[name, "radius_um"]),
                                    "fitted": datetime.now().isoformat(timespec="seconds")}
@@ -113,6 +134,14 @@ def process(project: pj.Project, jobs=None, force=False, progress=None) -> Path:
             if progress:
                 progress(done, len(job_list), name)
     return run
+
+
+def run_messages(run: Path) -> list[str]:
+    """Errors and warnings per map of a run folder, one line each (empty if none)."""
+    path = Path(run) / "run.json"
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return ([f"ERROR {name}: {text}" for name, text in sorted(state.get("map_errors", {}).items())]
+            + [f"WARNING {name}: {text}" for name, text in sorted(state.get("map_warnings", {}).items())])
 
 
 def load(project: pj.Project) -> pd.DataFrame:
@@ -156,6 +185,10 @@ def load(project: pj.Project) -> pd.DataFrame:
     radius = data["radius_um"]
     data["h_min_um"] = np.sqrt(radius * evaluation["reference_depth_um"]) / evaluation["chi_max"]
     data["evaluable"] = data["primary_height_um"].ge(data["h_min_um"])
+    # Informational only (does not exclude pixels): indentation relative to the local thickness.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        data["indentation_ratio"] = data["fit_depth_um"] / data["sample_height_um"].where(data["sample_height_um"] > 0)
+    data["deep_indentation"] = data["indentation_ratio"].gt(pj.DEPTH_RATIO_WARN)
     data["primary_model"] = primary
     zones = [nucleus_zone(project, file, evaluation["nucleus_diameter_um"]) for file in data["map"].unique()]
     zones = pd.concat(zones, ignore_index=True) if zones else pd.DataFrame(
@@ -182,6 +215,8 @@ def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.Da
         modulus_mean_pa=("young_pa", "mean"), modulus_median_pa=("young_pa", "median"),
         modulus_sd_pa=("young_pa", "std"), pixels=("young_pa", "size"),
         indentation_median_um=("fit_depth_um", "median"), height_median_um=("sample_height_um", "median"),
+        indentation_ratio_median=("indentation_ratio", "median"),
+        deep_indentation_share=("deep_indentation", "mean"),
         contact_rmse_noise_median=("rmse_over_noise", "median"))
     totals = data.loc[data["model"] == data["primary_model"]].groupby(["map", "cell_id"]).agg(
         pixels_total=("pixel", "size"),
@@ -190,6 +225,7 @@ def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.Da
         excluded_manual=("exclusion", lambda e: int((e == "manual").sum())))
     summary = summary.merge(totals.reset_index(), on=["map", "cell_id"], how="left")
     summary["setpoint_nn"] = summary["map"].map(maps["setpoint_nn"])
+    summary["step_um"] = summary["map"].map(maps["step_x_um"])
     summary["speed_um_s"] = summary["map"].map(maps["speed_approach_um_s" if project.settings["fit"]["segment"]
                                                      == "approach" else "speed_retract_um_s"])
     summary["tip"] = summary["map"].map(tips["tip"])
@@ -296,10 +332,11 @@ def load_map(project: pj.Project, file: str) -> dict:
         context = fitting.map_context(path, project.roi_dir, preview_data=(height, acquired), group=group)
         cells = {int(c["id"]): c for c in fitting.unique_cells(_json.loads(roi_file.read_text(encoding="utf-8"))["cells"])[0]}
     else:
-        context, cells = {"labels": None, "plane": None}, {}
+        context, cells = {"labels": None, "plane": None, "n_background": fitting.MIN_PLANE_PIXELS}, {}
     index = {(int(c.metadata["grid index x"]), int(c.metadata["grid index y"])): i for i, c in enumerate(group)}
     return {"file": file, "path": path, "group": group, "info": info, "height": height, "acquired": acquired,
-            "index": index, "labels": context["labels"], "plane": context["plane"], "cells": cells}
+            "index": index, "labels": context["labels"], "plane": context["plane"], "cells": cells,
+            "substrate_warning": fitting.substrate_warning(context["n_background"])}
 
 
 def fit_pixel(project: pj.Project, map_data: dict, pixel: int) -> dict:

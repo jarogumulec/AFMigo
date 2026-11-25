@@ -133,6 +133,7 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     pixel_columns = ["condition", "map", "cell_id", "pixel", "grid_x", "grid_y", "x_um", "y_um", "model",
                      "young_pa", "exclusion", "evaluable", "nucleus", "sample_height_um", "fit_depth_um",
+                     "indentation_ratio", "deep_indentation",
                      "contact_height_um", "rmse_over_noise", "r2_contact", "flags", "error"]
     data[pixel_columns].to_csv(out / "pixels.csv", index=False)
     summary.to_csv(out / "cells.csv", index=False)
@@ -170,8 +171,8 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
         q3_pa=("modulus_median_pa", lambda v: v.quantile(0.75))).round(1).reset_index()
     cell_columns = ["condition", "map", "cell_id", "model", "pixels", "pixels_total", "excluded_nonsense",
                     "excluded_bad_fit", "excluded_manual", "modulus_median_pa", "modulus_mean_pa",
-                    "modulus_sd_pa", "indentation_median_um", "height_median_um", "setpoint_nn", "tip",
-                    "radius_um", "evaluated"]
+                    "modulus_sd_pa", "indentation_median_um", "height_median_um", "indentation_ratio_median",
+                    "deep_indentation_share", "setpoint_nn", "step_um", "tip", "radius_um", "evaluated"]
     unannotated = [f for f in project.settings["maps"] if not (project.roi_dir / f"{Path(f).stem}.json").exists()]
 
     def table(frame):
@@ -191,9 +192,10 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
         "<h2>Settings</h2><table class='t'><tr><th colspan=2>fit</th></tr>" + kv(fit)
         + "<tr><th colspan=2>evaluation</th></tr>" + kv(evaluation) + "</table>",
         "<h2>Tips and maps</h2>" + table(tips[["file", "acquired", "tip", "radius_um", "spring_n_m",
-                                               "sensitivity_nm_v", "recalibrated", "problem"]]),
+                                               "nominal_k_n_m", "k_check", "sensitivity_nm_v", "recalibrated",
+                                               "problem"]]),
         table(maps[["file", "condition", "control", "acquired", "setpoint_nn", "speed_approach_um_s",
-                    "speed_retract_um_s", "acquired_fraction"]]),
+                    "speed_retract_um_s", "size_x_um", "nx", "step_x_um", "acquired_fraction"]]),
         (f"<p>Not annotated ({len(unannotated)}): {html.escape(', '.join(unannotated))}</p>" if unannotated else ""),
         "<h2>Cells by condition</h2>" + "".join(f"<img src='data:image/png;base64,{b}'>" for b in boxplots),
         table(condition_table),

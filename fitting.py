@@ -158,13 +158,26 @@ def bec_garcia(chi):
     return 1 + 1.133 * chi + 1.497 * chi**2 + 1.469 * chi**3 + 0.755 * chi**4
 
 
+def bec_dimitriadis(chi):
+    """Bottom-effect correction of Dimitriadis et al. 2002, sphere on a bonded layer, nu = 0.5.
+
+    doi:10.1016/S0006-3495(02)75620-8. The chi**4 coefficient is -0.0975: the
+    published +0.0975 is a sign error (Garcia & Garcia 2018; Dal Fabbro et al.).
+    Offered for comparison; Dal Fabbro et al. found Garcia more accurate.
+    """
+    return 1 + 1.133 * chi + 1.283 * chi**2 + 0.769 * chi**3 - 0.0975 * chi**4
+
+
+BEC_MODELS = {"Hertz_BEC": bec_garcia, "Hertz_BEC_Dimitriadis": bec_dimitriadis}
+
+
 def contact_force(indentation, coefficient, adhesion, radius_um, poisson, model, height_um=None):
     """Return contact force in nN for indentation in µm."""
     if model == "Hertz":
         return coefficient * indentation ** 1.5
-    if model == "Hertz_BEC":
+    if model in BEC_MODELS:
         chi = np.sqrt(radius_um * indentation) / np.maximum(height_um, 0.05)
-        return coefficient * indentation ** 1.5 * bec_garcia(chi)
+        return coefficient * indentation ** 1.5 * BEC_MODELS[model](chi)
     if model == "DMT":
         return coefficient * indentation ** 1.5 - adhesion
     if model != "JKR":
@@ -185,12 +198,12 @@ def contact_force(indentation, coefficient, adhesion, radius_um, poisson, model,
             - np.sqrt(8 * np.pi * work * effective_modulus * a**3))
 
 
-MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC")
+MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 CONTACT_METHODS = ("crossing", "derivative", "grid")
 LOSSES = ("soft_l1", "linear")
 # 0 = constant offset and 1 = offset + tilt as in JPK DP (Baseline operation) and AtomicJ.
 BASELINE_DEGREES = (0, 1, 2, 3)
-MAX_INDENTATION_UM = None  # whole branch; depth test in CytD_analysis.ipynb showed no gain
+MAX_INDENTATION_UM = None  # whole branch; depth test in elasticity_01_CytD_strategy.ipynb showed no gain
 CHI_MAX = 0.4
 # Contact search window around the candidate (µm before, µm after).
 CONTACT_WINDOW_UM = (1.5, 0.3)
@@ -199,8 +212,8 @@ CONTACT_WINDOW_UM = (1.5, 0.3)
 def _check_inputs(model, substrate_um, radius_um, poisson, spring_n_m, baseline_degree, loss, contact_method):
     if model not in MODELS:
         raise ValueError(f"Unknown model: {model}")
-    if model == "Hertz_BEC" and (substrate_um is None or not np.isfinite(substrate_um)):
-        raise ValueError("Hertz_BEC requires the local substrate height")
+    if model in BEC_MODELS and (substrate_um is None or not np.isfinite(substrate_um)):
+        raise ValueError(f"{model} requires the local substrate height")
     if not np.isfinite(radius_um) or radius_um <= 0 or not 0 <= poisson < 0.5 + 1e-12:
         raise ValueError("Invalid probe radius or Poisson ratio")
     if not np.isfinite(spring_n_m) or spring_n_m <= 0:
@@ -435,8 +448,8 @@ def _fit_grid(z, force, spring_n_m, radius_um, poisson, model, max_indentation_u
         positive = np.maximum(delta, 0)
         height = None if substrate_um is None else z[j] - substrate_um
         shape = contact_force(positive, 1.0, 0.0, radius_um, poisson,
-                              "Hertz_BEC" if model == "Hertz_BEC" else "Hertz", height)
-        if model in ("Hertz", "Hertz_BEC"):
+                              model if model in BEC_MODELS else "Hertz", height)
+        if model == "Hertz" or model in BEC_MODELS:
             denom = np.dot(shape, shape)
             coef, adhesion = (max(np.dot(shape, f) / denom, 0.0) if denom > 0 else 0.0), 0.0
         elif model == "DMT":
@@ -567,6 +580,19 @@ def polygon_centroid(vertices):
     return np.sum((vertices + following) * cross[:, None], axis=0) / (3 * area)
 
 
+MIN_PLANE_PIXELS = 10  # fewer background pixels: horizontal plane, with a warning
+
+
+def substrate_warning(n_background):
+    """Text stored with every pixel of a map whose substrate plane is unreliable ('' if fine)."""
+    if n_background >= MIN_PLANE_PIXELS:
+        return ""
+    if n_background == 0:
+        return "no background pixels: substrate unknown, no local thickness and no Hertz_BEC"
+    return (f"only {n_background} background pixels: horizontal substrate plane, "
+            "local thickness and Hertz_BEC less reliable")
+
+
 def substrate_plane(height, acquired, labels, info, tolerance_um=0.3):
     """Plane through the substrate from end-of-approach heights of background pixels.
 
@@ -577,13 +603,25 @@ def substrate_plane(height, acquired, labels, info, tolerance_um=0.3):
     lowest 30 % of background heights and then keeps pixels at most
     ``tolerance_um`` above it. Returns the plane on the grid (µm), the number of
     pixels used and the residual MAD of those pixels (µm).
+
+    With fewer than MIN_PLANE_PIXELS background pixels a tilted plane is not
+    determined reliably: the plane is horizontal at the median of the lower
+    half of the background heights (see ``substrate_warning``). Without any
+    background pixel the plane is NaN, so the local thickness and Hertz_BEC are
+    not available while the other models are still fitted.
     """
     yy, xx = np.indices(height.shape)
     px = (xx + 0.5) * info["size_x_um"] / info["nx"]
     py = (yy + 0.5) * info["size_y_um"] / info["ny"]
     use = acquired & (labels == 0) & np.isfinite(height)
-    if use.sum() < 10:
-        raise ValueError(f"Only {int(use.sum())} background pixels for the substrate plane")
+    if use.sum() == 0:
+        return np.full(height.shape, np.nan), 0, np.nan
+    if use.sum() < MIN_PLANE_PIXELS:
+        values = height[use]
+        low = values[values <= np.median(values)]
+        level = float(np.median(low))
+        mad = 1.4826 * float(np.median(np.abs(low - level)))
+        return np.full(height.shape, level), int(use.sum()), mad
     design = np.column_stack([np.ones(use.sum()), px[use], py[use]])
     values = height[use]
     keep = values <= np.quantile(values, 0.3)
@@ -655,6 +693,7 @@ def fit_map(path, roi_dir, radius_um=RADIUS_UM, models=MODELS, segment="approach
             "radius_um": radius_um, "overlapping_roi_pixels": context["overlap"],
             "substrate_background_px": context["n_background"],
             "substrate_plane_mad_um": context["plane_mad_um"],
+            "substrate_warning": substrate_warning(context["n_background"]),
             "segment": segment, "young_pa": np.nan, "flags": "",
             "duplicate_roi_ids_removed": ";".join(
                 f"{duplicate}={original}" for duplicate, original in context["duplicates"]

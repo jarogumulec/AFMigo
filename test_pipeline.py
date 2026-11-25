@@ -60,7 +60,14 @@ class PipelineTests(unittest.TestCase):
         rows = data.loc[data["pixel"] == pixel]
         self.assertEqual(set(rows["exclusion"]), {"manual"})
         self.assertEqual(len(rows), 2)  # both models
+        ratio = data["fit_depth_um"] / data["sample_height_um"]
+        valid = data["sample_height_um"] > 0
+        self.assertTrue((data.loc[valid, "indentation_ratio"] - ratio[valid]).abs().max() < 1e-12)
+        self.assertTrue((data["deep_indentation"] == data["indentation_ratio"].gt(0.10)).all())
+        maps = self.project.maps()
+        self.assertAlmostEqual(maps["step_x_um"].iloc[0], maps["size_x_um"].iloc[0] / maps["nx"].iloc[0])
         summary = pipeline.cell_summary(self.project, data)
+        self.assertTrue({"indentation_ratio_median", "deep_indentation_share", "step_um"} <= set(summary.columns))
         self.assertTrue({"modulus_mean_pa", "modulus_median_pa", "modulus_sd_pa", "pixels",
                          "indentation_median_um", "setpoint_nn", "height_median_um"} <= set(summary.columns))
         cell = int(rows["cell_id"].iloc[0])

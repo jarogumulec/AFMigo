@@ -6,6 +6,20 @@ new functions. The version is set in `pyproject.toml` and `project.py`
 
 ## Unreleased (candidate 0.1.1)
 
+- Maps with fewer than 10 background pixels are processed instead of failing: horizontal substrate plane
+  (no background pixel: no substrate, Hertz_BEC not fitted), warning in the log, in Curves and per pixel
+  (`substrate_warning`). A map that fails no longer stops processing of the others; errors and warnings per
+  map are stored in run.json and shown after processing.
+
+- New model Hertz_BEC_Dimitriadis: Hertz with the Dimitriadis 2002 bottom-effect correction (chi^4 sign
+  corrected), off by default, for comparison with Hertz_BEC (Garcia 2018, recommended).
+- Map step (scan size / number of points) stored per map and shown in the map list, cells table and report:
+  the facility changes the scan size per cell, so the step varies (about 2–6 µm).
+- Indentation relative to the local thickness (delta/h) per pixel, flag deep_indentation above 10 %
+  (information only, no exclusion); shown in Curves, pixels.csv and per cell (median, share above 10 %).
+- Tips: optional nominal spring constant; maps whose calibrated k differs more than 2× are flagged
+  (k_check), e.g. a 0.08 N/m qp-BioT recorded as a 0.25 N/m Bruker probe.
+- Default fitted models listed explicitly (DMT, JKR, Hertz, Hertz_BEC); Dimitriadis is not fitted unless selected.
 - Fitting at the full recorded resolution (about 1 nm between points) instead of downsampling the approach
   to 400 and the retract to 1000 points. Contact detection parameters are lengths in µm
   (`DERIVATIVE_WINDOW_UM`, `SLOPE_RUN_UM`, `SLOPE_MIN_NN_PER_UM`, `CROSSING_SMOOTH_UM`, `END_GUARD_UM`,

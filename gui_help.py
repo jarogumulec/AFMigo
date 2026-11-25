@@ -23,6 +23,12 @@ HELP = {
                       "setpoints (depths) are not fully comparable.", "Map list and conditions"),
     "speed (µm/s)": ("speed", "Approach speed from the JPK file; the modulus of living cells depends on rate.",
                      "Map list and conditions"),
+    "step (µm)": ("step", "Distance between neighbouring indentation points = scan size / number of points. "
+                  "Operators keep 16 × 16 points and change the scan size to fit the cell, so the step varies "
+                  "(2–6 µm); closely spaced indentations may influence each other.", "Map list and conditions"),
+    "nominal k (N/m)": ("nominal k", "Manufacturer's spring constant of the cantilever (e.g. 0.25 N/m for Bruker "
+                        "SAA-SPH-5UM, 0.08 N/m for qp-BioT). Optional. Maps whose calibrated k differs more than 2× "
+                        "are flagged in the assignment table: the tip record is probably wrong.", "Tips"),
     "ROI": ("ROI", "Cell outlines drawn and saved for this map.", "Annotate"),
     "status": ("status", "no ROI: not annotated; to process: not fitted with the current settings or ROI changed; "
                "fitted: results exist.", "Run / Report"),
@@ -62,9 +68,10 @@ HELP = {
                                  "Settings and presets"),
     "Segment": ("Segment", "Branch fitted: approach (recommended) or retract (withdraw). The retract of living cells "
                 "is hysteretic and gave 2.4–3.2× higher moduli on test data.", "Settings › Fit settings"),
-    "Models": ("Models", "Contact models fitted to every pixel: Hertz, Hertz_BEC (Hertz with bottom-effect "
-               "correction for the local thickness h), DMT and JKR (adhesive; ≈ Hertz on the approach).",
-               "Mathematics › Contact models"),
+    "Models": ("Models", "Contact models fitted to every pixel: Hertz; Hertz_BEC (Hertz with the Garcia 2018 "
+               "bottom-effect correction for the local thickness h, recommended); Hertz_BEC_Dimitriadis (the same "
+               "with the Dimitriadis 2002 correction, for comparison; Garcia was more accurate in FEM tests); DMT "
+               "and JKR (adhesive; equal to Hertz on the approach).", "Mathematics › Contact models"),
     "Contact method": ("Contact method", "crossing (recommended): last point inside the 3σ noise band of the "
                        "baseline, refined by the fit within the contact window. grid: AtomicJ-like search over the "
                        "whole branch minimising pre- plus post-contact L2 residual (window not used). derivative: "

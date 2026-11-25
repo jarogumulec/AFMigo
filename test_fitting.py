@@ -70,6 +70,25 @@ class ContactFitTests(unittest.TestCase):
         self.assertAlmostEqual(fit["young_pa"], young, delta=5)
         self.assertEqual(fit["adhesion_nn"], 0)
 
+    def test_dimitriadis_bec_values_and_fit(self):
+        self.assertEqual(afm.bec_dimitriadis(0.0), 1.0)
+        # Corrected sign of the chi**4 term (Garcia & Garcia 2018).
+        self.assertAlmostEqual(afm.bec_dimitriadis(0.4), 1 + 0.4532 + 0.20528 + 0.049216 - 0.002496)
+        self.assertLess(afm.bec_dimitriadis(0.4), afm.bec_garcia(0.4))
+        x = np.linspace(0, 2, 400)
+        contact, young, spring, radius, thickness = 0.72, 500.0, 0.215, 5.0, 6.0
+        factor = (4 / 3) * np.sqrt(radius) * 1e-3 / (1 - 0.5**2)
+        contact_force = afm.contact_force(np.maximum(x - contact, 0), young * factor, 0, radius, 0.5,
+                                          "Hertz_BEC_Dimitriadis", thickness)
+        sensor_motion = x + contact_force * 0.001 / spring
+        t = sensor_motion / sensor_motion.max()
+        force = 0.015 + 0.11 * t - 0.07 * t**2 + contact_force
+        substrate = 10 - contact - thickness
+        fit = afm.fit_curve(10 - sensor_motion, force, spring, model="Hertz_BEC_Dimitriadis", substrate_um=substrate)
+        self.assertAlmostEqual(fit["young_pa"], young, delta=10)
+        with self.assertRaisesRegex(ValueError, "substrate"):
+            afm.fit_curve(10 - sensor_motion, force, spring, model="Hertz_BEC_Dimitriadis")
+
     def test_garcia_bec_values(self):
         self.assertEqual(afm.bec_garcia(0.0), 1.0)
         self.assertAlmostEqual(afm.bec_garcia(0.4), 1 + 0.4532 + 0.23952 + 0.094016 + 0.019328)
@@ -205,6 +224,23 @@ class ContactFitTests(unittest.TestCase):
         fitted, used, mad = afm.substrate_plane(height, np.ones_like(labels, dtype=bool), labels, info)
         np.testing.assert_allclose(fitted, plane, atol=1e-9)
         self.assertEqual(used, 100 - 16 - 1)
+        self.assertEqual(afm.substrate_warning(used), "")
+
+    def test_substrate_plane_with_few_or_no_background_pixels(self):
+        info = {"nx": 10, "ny": 10, "size_x_um": 50, "size_y_um": 50}
+        height = np.full((10, 10), 8.0)
+        labels = np.ones((10, 10), dtype=int)
+        labels[0, :4] = 0                       # 4 background pixels: two on the dish, two on debris
+        height[0, :4] = [2.0, 2.1, 3.5, 4.0]
+        plane, used, _ = afm.substrate_plane(height, np.ones_like(labels, dtype=bool), labels, info)
+        np.testing.assert_allclose(plane, 2.05)  # horizontal, median of the lower half
+        self.assertEqual(used, 4)
+        self.assertIn("only 4 background pixels", afm.substrate_warning(used))
+        labels[:] = 1
+        plane, used, _ = afm.substrate_plane(height, np.ones_like(labels, dtype=bool), labels, info)
+        self.assertTrue(np.isnan(plane).all())
+        self.assertEqual(used, 0)
+        self.assertIn("no background pixels", afm.substrate_warning(used))
 
     def test_non_overlapping_cells_and_centroid(self):
         info = {"nx": 4, "ny": 2, "size_x_um": 20, "size_y_um": 10}

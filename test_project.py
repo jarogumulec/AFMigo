@@ -100,6 +100,14 @@ class TipTests(unittest.TestCase):
             self.assertEqual(table["tip"].tolist(), ["A", "A", "B", "B"])
             self.assertTrue(table["problem"].eq("").all())
             self.assertEqual(project.radius_for(files[3]), 2.5)
+            # Nominal spring constant: maps outside 0.5-2x of it are flagged (wrong tip record).
+            project.set_tips([pj.Tip("A", 5.0, valid_to="2026-11-03T12:00", nominal_k_n_m=0.25),
+                              pj.Tip("B", 2.5, valid_from="2026-11-03T12:00", nominal_k_n_m=0.08)])
+            checks = project.tip_assignment()["k_check"].tolist()
+            self.assertEqual(checks[:2], ["ok", "ok"])   # 0.2 vs 0.25
+            self.assertTrue(checks[2].startswith("k = 0.3 N/m is 3.8"))   # 0.3 vs 0.08
+            with self.assertRaises(ValueError):
+                pj.Tip("x", 5.0, nominal_k_n_m=0).validate()
             # A calibration change is marked as a hint, not as a problem.
             self.assertEqual(table["recalibrated"].tolist(), [False, False, True, False])
             # Overlapping tips and missing tips are flagged.

@@ -85,6 +85,10 @@ macOS <code>~/Library/Application Support/afm-elasticity/</code>.</p>
 <tr><td>tip</td><td>tip assigned by time; “– none –” means the tip table must be completed</td></tr>
 <tr><td>setpoint, speed</td><td>from the JPK file; stored per map because moduli at different depths and rates are
   not fully comparable</td></tr>
+<tr><td>step (µm)</td><td>distance between neighbouring indentation points = scan size / number of points. The facility
+  keeps 16 × 16 points and changes the scan size to fit the cell, so the step varies (about 2–6 µm). Closely spaced
+  indentations may influence each other (finite-element simulations: strained region of about 1.6–5 µm radius around
+  a 5 µm sphere); the step is therefore stored per map and reported.</td></tr>
 <tr><td>ROI, status</td><td>annotated or not; <i>no ROI</i>, <i>to process</i> (not fitted with the current settings or
   ROI changed), <i>fitted</i></td></tr>
 </table>
@@ -110,13 +114,20 @@ selected, only the selected maps are changed.</p>
 <table>
 <tr><th>Field</th><th>Meaning</th></tr>
 <tr><td>name, batch, note</td><td>free text (cantilever type, batch number)</td></tr>
-<tr><td>radius (µm)</td><td>sphere radius R from the box; enters every fit (\(E \propto R^{-1/2}\))</td></tr>
+<tr><td>radius (µm)</td><td>sphere radius R from the box (radius, not diameter); enters every fit
+  (\(E \propto R^{-1/2}\)). Use the measured value of the batch where available (e.g. 4.96 µm for a nominal 5 µm).</td></tr>
+<tr><td>nominal k (N/m)</td><td>optional: manufacturer's spring constant of the cantilever, e.g. 0.25 N/m for Bruker
+  SAA-SPH-5UM (R = 5 µm) or 0.08 N/m for qp-BioT with a 5.73 µm (diameter) melamine sphere (R = 2.865 µm). Used only for
+  the check below.</td></tr>
 <tr><td>valid from / to</td><td>ISO time, e.g. <code>2026-11-03T12:30</code>. Empty = always. With a tip change during
   the measurement, give each tip its range so that every map falls into exactly one.</td></tr>
 </table>
 <p>Spring constant k and sensitivity are read from each JPK file (thermal tune). The assignment table marks
 <i>recalibrated</i> when k or sensitivity differs from the previous map (a hint to check for a tip change, not an
 error) and <i>problem</i> when a map has no tip or several. Processing refuses maps with a problem.
+With a nominal k filled in, <i>k_check</i> compares it with the calibrated k of every map: a ratio outside 0.5–2 is
+reported (“check the tip”) because it suggests a wrong tip record – the two cantilevers above differ about 3× in k,
+which is how a mixed-up probe (and its radius) can be recognised.
 <b>Add from library</b> / <b>Save selected to library</b> use the tip list of this computer.</p>
 <figure><img src="manual_images/02_tip_assignment.png" alt="Tips: tip table and assignment of maps to tips." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Tips: tip table and assignment of maps to tips.</i></figcaption></figure>
 
@@ -157,8 +168,9 @@ another data folder into the form.</p>
 <tr><td>Segment</td><td>approach / retract</td><td>branch of the force curve that is fitted. Approach is recommended:
   the retract of living cells is strongly hysteretic (viscoelastic) and gave 2.4–3.2× higher “moduli” on test data.
   The retract is reversed in time and fitted with the same procedure (all points, contact may lie at the end).</td></tr>
-<tr><td>Models</td><td>DMT, JKR, Hertz, Hertz_BEC</td><td>contact models fitted to every pixel (see
-  <a href="#math">Mathematics</a>). Several models can be fitted for comparison; one is primary.</td></tr>
+<tr><td>Models</td><td>DMT, JKR, Hertz, Hertz_BEC, Hertz_BEC_Dimitriadis</td><td>contact models fitted to every
+  pixel (see <a href="#math">Mathematics</a>). Several models can be fitted for comparison; one is primary.
+  Hertz_BEC_Dimitriadis is off by default; it is meant for comparison with Hertz_BEC.</td></tr>
 <tr><td>Contact method</td><td>crossing / grid / derivative</td><td>how the contact point is found (see
   <a href="#contact">Contact point</a>)</td></tr>
 <tr><td>Baseline degree</td><td>0 / 1 / 2 / 3</td><td>degree of the polynomial describing the force before contact (drift,
@@ -216,7 +228,7 @@ every map with ROI, evaluable region, nucleus zone and exclusions).</p>
 ROI (cyan), evaluable region h ≥ h_min (white dashed), nucleus zone (cyan dotted) – both listed in the legend – and exclusions: black × = automatic bad fit, red × = automatic nonsense,
 blue □ = manual. Click a pixel to see its curves.</p>
 <p>Right: fitted segment (black) and the other segment (grey), fits of all models with the <i>current</i> settings,
-contact (dashed) and baseline (orange). The text below lists per model E, R², RMSE/noise, indentation, h, χ and flags,
+contact (dashed) and baseline (orange). The text below lists per model E, R², RMSE/noise, indentation, h, χ, δ/h (marked when above 10 %) and flags,
 and the stored result of the pixel. For each model a verdict states whether the fit meets the project's criteria (“good fit”) or would be excluded and why. Pixels outside all cells are marked as not evaluated. On the bare dish (height above substrate &lt; 0.5 µm) the tip presses on rigid plastic: only the cantilever bends, there is no measurable indentation, and the displayed modulus is meaningless – the text says so. Pixels outside the ROI but above the dish are cell margins or unannotated cells and give real moduli. <b>Exclude pixel</b> / <b>Include pixel again</b> records a manual exclusion
 (applies to all models) in the project.</p>
 <p><b>Save figure…</b> above each plot proposes a file name such as
@@ -244,6 +256,17 @@ indentation is</p>
 \(a = \sqrt{R\delta}\) to the local thickness h; the correction is validated by finite elements for \(\chi \le 0.4\)
 (Dal Fabbro et al.). Pixels beyond carry the flag <code>chi_over_0.4</code>. Without the correction, Hertz
 overestimates E on thin cells because the stiff dish supports the contact.</p>
+<p><b>Hertz + BEC (Dimitriadis)</b>, model <code>Hertz_BEC_Dimitriadis</code> (Dimitriadis et al. 2002, bonded
+sample), the same equation with the factor</p>
+\[ 1 + 1.133\chi + 1.283\chi^2 + 0.769\chi^3 - 0.0975\chi^4 . \]
+<p>The published sign of the last term (+0.0975) is an error corrected by Garcia &amp; Garcia (2018). The Dimitriadis
+factor assumes a purely Hertzian contact radius; in the FEM comparison of Dal Fabbro et al. the Garcia correction was
+more accurate, which is why Hertz_BEC (Garcia) is recommended and Dimitriadis is offered for comparison. At
+\(\chi = 0.4\) the Garcia factor is about 6 % larger, so Dimitriadis gives a slightly higher modulus.</p>
+<p><b>Indentation relative to thickness.</b> For every pixel the ratio \(\delta/h\) of the fitted depth to the local
+thickness is stored; above 10 % (a common rule of thumb for the validity of Hertz on a layer) the pixel is marked
+<code>deep_indentation</code>. This is information only and does not exclude pixels; whether this rule or
+\(\chi \le 0.4\) should define the evaluable region is being tested with finite-element simulations.</p>
 <p><b>DMT</b>: Hertz minus a constant adhesive force, \(F = F_{Hertz} - F_{ad}\), \(F_{ad} \ge 0\) fitted.</p>
 <p><b>JKR</b> (stable branch, \(\delta \ge 0\)): with \(E^* = E/(1-\nu^2)\), work of adhesion w and contact radius a,</p>
 \[ F = \frac{4E^* a^3}{3R} - \sqrt{8\pi w E^* a^3}, \qquad \delta = \frac{a^2}{R} - \sqrt{\frac{2\pi w a}{E^*}}. \]
@@ -253,6 +276,12 @@ parameter and is not reported.</p>
 <p>The substrate is a plane fitted to the end-of-approach heights of background pixels (acquired, outside all ROI):
 the fit starts from the lowest 30 % of background heights and keeps pixels at most 0.3 µm above the plane, so that
 unannotated cells and cell margins do not lift it. \(h = z_{contact} - z_{plane}\).</p>
+<p>With fewer than 10 background pixels (cells filling the scan) a tilted plane is not determined reliably. The
+substrate is then a horizontal plane at the median of the lower half of the background heights; with no background
+pixel the substrate is unknown and Hertz_BEC is not fitted (its pixels carry an error), while Hertz, DMT and JKR are.
+The map is still processed. The warning is shown in the processing log and in Curves and is stored per pixel
+(<code>substrate_warning</code>, <code>substrate_background_px</code>). Thickness-based results of such maps (Hertz_BEC,
+evaluable region, nucleus zone) should be read with care.</p>
 <h3 id="contact">Contact point</h3>
 <table>
 <tr><th>Method</th><th>Procedure</th></tr>
@@ -348,12 +377,15 @@ independent observations. Statistics across data sets (biological replicates) ar
 <tr><td>pixels, pixels_total</td><td>kept pixels in the area; all pixels of the cell</td></tr>
 <tr><td>excluded_nonsense, excluded_bad_fit, excluded_manual</td><td>excluded pixels per category (whole cell)</td></tr>
 <tr><td>indentation_median_um, height_median_um</td><td>median fitted depth and local thickness</td></tr>
+<tr><td>indentation_ratio_median, deep_indentation_share</td><td>median δ/h and the share of kept pixels with
+  δ/h &gt; 10 % (information only)</td></tr>
 <tr><td>contact_rmse_noise_median</td><td>median fit quality</td></tr>
-<tr><td>setpoint_nn, speed_um_s, tip, radius_um</td><td>measurement conditions of the map</td></tr>
+<tr><td>setpoint_nn, speed_um_s, step_um, tip, radius_um</td><td>measurement conditions of the map (step = distance
+  between indentation points)</td></tr>
 <tr><td>area, segment, evaluated</td><td>evaluation settings; evaluated = enough pixels</td></tr>
 </table>
-<p><code>pixels.csv</code> has one row per pixel and model with E, exclusion, zone, thickness, depth, contact height,
-RMSE/noise, R², flags and errors.</p>
+<p><code>pixels.csv</code> has one row per pixel and model with E, exclusion, zone, thickness, depth, δ/h
+(<code>indentation_ratio</code>, <code>deep_indentation</code>), contact height, RMSE/noise, R², flags and errors.</p>
 
 <h2 id="limits">Validation and limitations</h2>
 <ul>

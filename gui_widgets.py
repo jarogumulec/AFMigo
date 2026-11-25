@@ -21,9 +21,11 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, Q
 import fitting
 import gui_help
 import pipeline
+import project as pj
 
 MODEL_STYLES = {"DMT": ("tab:blue", "-", 3.0), "JKR": ("tab:green", "--", 2.0),
-                "Hertz": ("tab:purple", ":", 2.0), "Hertz_BEC": ("tab:red", "-", 1.5)}
+                "Hertz": ("tab:purple", ":", 2.0), "Hertz_BEC": ("tab:red", "-", 1.5),
+                "Hertz_BEC_Dimitriadis": ("tab:brown", "-.", 1.5)}
 EXCLUSION_MARKERS = {"bad_fit": ("x", "black"), "nonsense": ("x", "red"), "manual": ("s", "blue")}
 
 
@@ -502,7 +504,8 @@ class CurvesTab(QWidget):
                 ax.plot(z, fit["baseline_nn"], color="tab:orange", lw=1, label="baseline")
             lines.append(f"{model}: E = {fit['young_pa']:.1f} Pa – {self.verdict(fit)}; R² = {fit['r2_contact']:.2f}, "
                          f"RMSE/noise = {fit['rmse_over_noise']:.2f}, indentation = {fit['fit_depth_um']:.2f} µm, "
-                         f"h = {fit['sample_height_um']:.2f} µm, χ = {fit['chi_max']:.2f}, flags: {fit['flags'] or '-'}")
+                         f"h = {fit['sample_height_um']:.2f} µm, χ = {fit['chi_max']:.2f}, "
+                         f"{self.depth_ratio(fit)}flags: {fit['flags'] or '-'}")
         ax.invert_xaxis()
         ax.set(xlabel="height (µm)", ylabel="force (nN)",
                title=f"{self.map_data['file'].split('.jpk')[0]}, pixel {self.pixel} (current settings)")
@@ -516,6 +519,15 @@ class CurvesTab(QWidget):
         manual = "yes" if self.pixel in self.project.manual_exclusions(self.map_data["file"]) else "no"
         self.details.setPlainText("\n".join(self.location_notes(result) + [stored + f"; manual exclusion: {manual}"]
                                             + lines))
+
+    @staticmethod
+    def depth_ratio(fit):
+        """Indentation / local thickness, with a note above the informational 10 % limit."""
+        height = fit["sample_height_um"]
+        if not np.isfinite(height) or height <= 0:
+            return ""
+        ratio = fit["fit_depth_um"] / height
+        return f"δ/h = {ratio:.0%}{' (> 10 %)' if ratio > pj.DEPTH_RATIO_WARN else ''}, "
 
     def verdict(self, fit):
         """Fit quality by the evaluation criteria of the project (as used for automatic exclusions)."""
@@ -536,6 +548,8 @@ class CurvesTab(QWidget):
         labels = self.map_data["labels"]
         if labels is not None and labels[y, x] == 0:
             notes.append("OUTSIDE ALL CELLS: this pixel is not evaluated; values are shown for inspection only.")
+        if self.map_data.get("substrate_warning"):
+            notes.append("SUBSTRATE: " + self.map_data["substrate_warning"] + ".")
         plane = self.map_data["plane"]
         if plane is not None and np.isfinite(self.map_data["height"][y, x]):
             thickness = self.map_data["height"][y, x] - plane[y, x]

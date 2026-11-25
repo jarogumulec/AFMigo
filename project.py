@@ -38,7 +38,13 @@ MAPS_FILE = "maps.csv"
 SCHEMA_VERSION = 1
 CODE_VERSION = "0.1.0"
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
-MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC")
+MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
+# Fitted by default; Hertz_BEC_Dimitriadis is optional (comparison with Garcia).
+DEFAULT_MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC")
+# Informational limit of indentation / local thickness ("about 10 % of the height", Hertz rule of thumb).
+DEPTH_RATIO_WARN = 0.10
+# Calibrated / nominal spring constant outside this range suggests a wrong tip record.
+SPRING_RATIO_RANGE = (0.5, 2.0)
 AREAS = ("evaluable", "nucleus", "whole_cell")
 # Older names of settings values, translated when projects or presets are loaded.
 RENAMED_AREAS = {"thick_zone": "evaluable"}
@@ -51,7 +57,7 @@ DEFAULT_SETTINGS = {
     "control": None,
     "fit": {
         "segment": "approach",
-        "models": list(MODELS),
+        "models": list(DEFAULT_MODELS),
         "contact_method": "crossing",
         "contact_window_um": [1.5, 0.3],
         "baseline_degree": 2,
@@ -85,6 +91,7 @@ class Tip:
     note: str = ""
     valid_from: str | None = None   # ISO datetime; None = open interval
     valid_to: str | None = None
+    nominal_k_n_m: float | None = None  # manufacturer's spring constant, for checking the tip record
 
     def validate(self):
         if not self.name.strip():
@@ -96,6 +103,8 @@ class Tip:
         start, end = _parse_time(self.valid_from), _parse_time(self.valid_to)
         if start and end and end <= start:
             raise ValueError(f"Tip {self.name}: valid_to must be after valid_from")
+        if self.nominal_k_n_m is not None and not (self.nominal_k_n_m > 0):
+            raise ValueError(f"Tip {self.name}: nominal spring constant must be positive")
 
     def covers(self, when: datetime) -> bool:
         start, end = _parse_time(self.valid_from), _parse_time(self.valid_to)
@@ -234,6 +243,10 @@ class Project:
         maps = pd.read_csv(path, parse_dates=["acquired"]) if path.exists() else self.scan()
         maps["condition"] = maps["file"].map(self.settings["maps"])
         maps["control"] = maps["condition"].eq(self.settings["control"])
+        # Distance between neighbouring indentation points; changes with the scan size.
+        if {"size_x_um", "nx", "size_y_um", "ny"} <= set(maps.columns):
+            maps["step_x_um"] = maps["size_x_um"] / maps["nx"]
+            maps["step_y_um"] = maps["size_y_um"] / maps["ny"]
         return maps
 
     def set_condition(self, file, condition):
@@ -258,7 +271,10 @@ class Project:
         ``problem`` flags maps without a tip or with more than one. ``recalibrated``
         marks maps whose spring constant or sensitivity differs from the previous
         map: a hint to check whether the tip was changed, not an error (thermal
-        tune before each measurement also updates the calibration).
+        tune before each measurement also updates the calibration). ``k_check``
+        compares the calibrated spring constant with the tip's nominal value: a
+        ratio outside SPRING_RATIO_RANGE suggests a wrong tip record (e.g. a
+        0.08 N/m cantilever recorded as a 0.25 N/m one).
         """
         maps = self.maps().sort_values("acquired")
         tips = self.tips()
@@ -267,11 +283,17 @@ class Project:
         for item in maps.itertuples():
             matching = [tip for tip in tips if tip.covers(item.acquired.to_pydatetime())]
             calibration = (round(item.spring_n_m, 4), round(item.sensitivity_nm_v, 3))
+            nominal = matching[0].nominal_k_n_m if len(matching) == 1 else None
+            ratio = item.spring_n_m / nominal if nominal else None
+            low, high = SPRING_RATIO_RANGE
+            k_check = ("" if ratio is None else "ok" if low <= ratio <= high else
+                       f"k = {item.spring_n_m:.3g} N/m is {ratio:.2g}× the nominal {nominal:g} N/m: check the tip")
             rows.append({
                 "file": item.file, "acquired": item.acquired,
                 "tip": matching[0].name if len(matching) == 1 else None,
                 "radius_um": matching[0].radius_um if len(matching) == 1 else None,
                 "spring_n_m": item.spring_n_m, "sensitivity_nm_v": item.sensitivity_nm_v,
+                "nominal_k_n_m": nominal, "k_check": k_check,
                 "recalibrated": previous is not None and calibration != previous,
                 "problem": ("no tip" if not matching else
                             "several tips: " + ", ".join(t.name for t in matching) if len(matching) > 1 else ""),
