@@ -85,10 +85,9 @@ Validation results: `validation/README.md`.
 
 ## Relation to AtomicJ
 
-[AtomicJ](https://github.com/pawelHerm/AtomicJ) (P. Hermanowicz et al., Rev Sci
-Instrum 2014; 85: 063703, doi:10.1063/1.4881683; GPL-3.0) was the starting
-point: it is the program the AFM facility used for these data, and AFMigo was
-written to reproduce and extend that evaluation.
+AFMigo started as a Python counterpart of [AtomicJ](https://github.com/pawelHerm/AtomicJ)
+(P. Hermanowicz et al., Rev Sci Instrum 2014; 85: 063703, doi:10.1063/1.4881683;
+GPL-3.0), extended by methods needed for living cells on a rigid substrate.
 
 - Implemented in Python following the published AtomicJ source code (GPL-3.0):
   the contact search "classical focused grid" (`ClassicalFlexibleEstimator`,
