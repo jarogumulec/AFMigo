@@ -2,6 +2,8 @@
 
 **AFM Integrated Graph Outcomes: your friend for AFM data analysis.**
 
+![AFMigo: modulus map of a cell and the force curve of the selected pixel with fits of all models](screen.png)
+
 Open source Python-based desktop tool for evaluating JPK force maps of living cells: annotate cells,
 fit the Young's modulus per pixel, inspect curves, exclude pixels and export
 tables and a report, for one data set (a folder of maps that belong together).
