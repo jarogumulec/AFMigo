@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AFM elasticity – manual</title>
+<title>AFMigo – manual</title>
 <style>
 body { font-family: -apple-system, "Segoe UI", sans-serif; max-width: 980px; margin: 2em auto; padding: 0 1em;
        line-height: 1.5; color: #222; }
@@ -19,7 +19,7 @@ figcaption { color: #555; font-size: 90%; }
 </style>
 </head>
 <body>
-<h1>AFM elasticity – manual</h1>
+<h1>AFMigo – manual</h1>
 <p>Desktop tool for evaluating JPK force maps of one <b>data set</b>: a folder of maps that belong together
 (one experiment, one series of treatments). It replaces AtomicJ for this purpose: cell outlines (ROI), tip, settings
 and results are stored with the data. Units throughout: force nN, length µm, modulus Pa.</p>
@@ -72,8 +72,8 @@ and results are stored with the data. Units throughout: force nN, length µm, mo
   default folder for <b>Save figure…</b></td></tr>
 <tr><td><code>afm_project/cache/</code></td><td>height previews (speed only; can be deleted)</td></tr>
 </table>
-<p>Tip library and user presets are stored per computer: Windows <code>%APPDATA%\afm-elasticity\</code>,
-macOS <code>~/Library/Application Support/afm-elasticity/</code>.</p>
+<p>Tip library and user presets are stored per computer: Windows <code>%APPDATA%\afmigo\</code>,
+macOS <code>~/Library/Application Support/afmigo/</code>. Settings of versions before 0.2.1 (folder <code>afm-elasticity</code>) are taken over at the first start.</p>
 
 <h2 id="maps">Map list and conditions</h2>
 <table>
@@ -7182,7 +7182,7 @@ follows a sharp detachment. JKR is implemented, as in AtomicJ, only on the branc
 under displacement control continues to negative indentation until pull-off. Gradual detachment with membrane tethers
 (specific adhesion) is described by none of them, and the contact point on such a retract is not defined. For the
 elastic modulus use the approach (preset Recommended); Hertz on the retract is not meaningful when the curves show
-adhesion. Details: <code>elasticity_04_retract_adhesion_BEC_chi_order.ipynb</code> in the repository.</p>
+adhesion.</p>
 <h4>Baseline: difference to JPK Data Processing and AtomicJ</h4>
 <table>
 <tr><th></th><th>this tool</th><th>JPK DP (Baseline: Offset + Tilt, then Elasticity Fit)</th><th>AtomicJ</th></tr>
@@ -7193,7 +7193,8 @@ adhesion. Details: <code>elasticity_04_retract_adhesion_BEC_chi_order.ipynb</cod
   constant offset</td><td>fitted before each trial contact</td></tr>
 <tr><td>resolution</td><td>all points (until 0.2.0: approach downsampled to 400 points)</td><td>all points</td><td>all points</td></tr>
 </table>
-<p>Compared on two measurement days (<code>validation_01_GUI_vs_JPK_AtomicJ_2026.ipynb</code>): with JPK's preprocessing (the
+<p>Compared on two measurement days (unpublished data of the authors; a comparison on the public example map is in
+<code>validation/</code> of the repository): with JPK's preprocessing (the
 line from 40–100 % subtracted, constant baseline) this tool reproduces JPK DP, 98 % and 92 % of pixels within ±1 %.
 With its own baseline (Recommended, full resolution) it gives 9–12 % higher moduli than JPK DP (median ratio per
 pixel 0.89 and 0.92). The difference comes from about a third of the pixels, mostly thin ones, whose force rises slowly

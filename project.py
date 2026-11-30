@@ -36,9 +36,9 @@ PROJECT_DIR = "afm_project"
 SETTINGS_FILE = "project.json"
 MAPS_FILE = "maps.csv"
 SCHEMA_VERSION = 1
-CODE_VERSION = "0.2.0"
-CODE_VERSION_NOTE = ("pre-release for testing, 2026-11-25: fitting at full resolution, Dimitriadis model, "
-                     "map step, delta/h, nominal k check, maps with few background pixels")
+CODE_VERSION = "0.2.1"
+CODE_VERSION_NOTE = ("pre-release for testing, 2026-11-30: renamed to AFMigo (formerly AFM elasticity), "
+                     "public repository, example data; fitting unchanged since 0.2.0")
 HERTZ_MODELS = ("Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
@@ -423,7 +423,12 @@ def config_dir() -> Path:
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    return base / "afm-elasticity"
+    folder = base / "afmigo"
+    old = base / "afm-elasticity"  # name before 0.2.1: tip library and presets are taken over once
+    if not folder.exists() and old.is_dir():
+        import shutil
+        shutil.copytree(old, folder)
+    return folder
 
 
 def tip_library_path() -> Path:
@@ -535,7 +540,7 @@ def apply_preset(project, preset: dict):
 def main(argv=None):
     import argparse
 
-    parser = argparse.ArgumentParser(description="AFM elasticity project for one data set (a folder of JPK maps)")
+    parser = argparse.ArgumentParser(description="AFMigo project for one data set (a folder of JPK maps)")
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init", help="Create afm_project/ in a data folder and scan maps")
     init.add_argument("folder")

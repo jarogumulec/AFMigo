@@ -184,7 +184,7 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
 
     dataset = project.root.parent.name
     body = [
-        f"<h1>AFM elasticity – {html.escape(dataset)}</h1>",
+        f"<h1>AFMigo – {html.escape(dataset)}</h1>",
         f"<p>Generated {datetime.now():%Y-%m-%d %H:%M}, code {html.escape(pipeline.code_version())}, "
         f"results {project.fit_hash()}, maps fitted by "
         f"{html.escape(', '.join(f'{v} ({n})' for v, n in pd.Series(pipeline.fitted_versions(project)).value_counts().items()) or '-')}. "

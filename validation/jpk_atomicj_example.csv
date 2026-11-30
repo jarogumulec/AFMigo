@@ -1,0 +1,4 @@
+reference,AFMigo,pixels,median ratio reference / AFMigo,share within ±10 %,cell 1: reference / AFMigo (medians),cell 2: reference / AFMigo (medians)
+JPK DP,JPK baseline treatment,64,1.0,1.0,1.0,1.001
+JPK DP,recommended,64,0.949,0.812,0.96,0.892
+AtomicJ,grid (AtomicJ-like),64,0.957,0.703,0.899,0.849

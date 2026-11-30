@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
@@ -10,7 +11,8 @@ import pandas as pd
 
 import project as pj
 
-TEST_FOLDER = Path(__file__).resolve().parent.parent / "data" / "TEMP_test_SW"
+# Example map: uv run python example_data/get_example_data.py
+TEST_FOLDER = Path(__file__).resolve().parent / "example_data"
 
 
 def fake_project(tmp, files, acquired, springs=None):
@@ -81,6 +83,16 @@ class PresetTests(unittest.TestCase):
 
 
 class TipTests(unittest.TestCase):
+    def test_settings_folder_takes_over_former_name(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"APPDATA": tmp, "XDG_CONFIG_HOME": tmp}),                 mock.patch.object(pj.Path, "home", return_value=Path(tmp)):
+            base = pj.config_dir().parent  # the folder itself is not created by config_dir()
+            self.assertFalse((base / "afmigo").exists())
+            (base / "afm-elasticity").mkdir(parents=True)
+            (base / "afm-elasticity" / "presets.json").write_text("{}", encoding="utf-8")
+            folder = pj.config_dir()
+            self.assertEqual(folder.name, "afmigo")
+            self.assertTrue((folder / "presets.json").exists())
+
     def test_settings_warning_for_hertz_on_retract(self):
         settings = {"fit": {"segment": "approach"}, "evaluation": {"primary_model": "Hertz_BEC"}}
         self.assertEqual(pj.settings_warnings(settings), [])
@@ -193,7 +205,7 @@ class SettingsTests(unittest.TestCase):
                 project.save()
 
 
-@unittest.skipUnless(TEST_FOLDER.is_dir(), "test data folder not available")
+@unittest.skipUnless(any(TEST_FOLDER.glob("*.jpk-force-map")), "example map not downloaded")
 class RealFolderTests(unittest.TestCase):
     def test_create_project_on_test_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -205,8 +217,9 @@ class RealFolderTests(unittest.TestCase):
             project = pj.Project.create(tmp)
             maps = project.maps()
             self.assertEqual(len(maps), len(list(TEST_FOLDER.glob("*.jpk-force-map"))))
-            self.assertEqual(set(maps["condition"]), {"Blebistan", "cyt-D", "DMSO"})
-            self.assertEqual(project.settings["control"], "DMSO")
+            self.assertEqual(len(maps), 1)
+            self.assertAlmostEqual(maps["spring_n_m"].iloc[0], 0.108, places=3)
+            self.assertEqual(maps["nx"].iloc[0], 16)
             self.assertTrue(maps["acquired"].is_monotonic_increasing)
             self.assertTrue((maps["spring_n_m"] > 0).all())
             with self.assertRaises(FileExistsError):

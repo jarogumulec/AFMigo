@@ -1,7 +1,6 @@
-"""AFM elasticity – desktop GUI for one data set (a folder of JPK maps that belong together).
+"""AFMigo – desktop GUI for one data set (a folder of JPK maps that belong together).
 
-Start: ``uv run python afm_gui/gui_app.py [data folder]`` (or the launchers in
-the repository root). The GUI drives the same functions as the CLI
+Start: ``uv run python gui_app.py [data folder]`` (or the launchers of a release). The GUI drives the same functions as the CLI
 (``project.py``): settings and ROI are stored in ``<folder>/afm_project/``.
 """
 
@@ -25,7 +24,7 @@ import project as pj
 import report
 from gui_widgets import AnnotateTab, CurvesTab, PandasModel, run_in_background
 
-APP_NAME = "AFM elasticity"
+APP_NAME = "AFMigo"
 # The standalone manual works offline (equations as SVG); manual.html needs internet for MathJax.
 MANUAL = next(p for p in (Path(__file__).resolve().parent / name for name in
                           ("manual_standalone.html", "manual.html")) if p.exists())

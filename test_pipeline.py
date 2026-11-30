@@ -8,10 +8,10 @@ from pathlib import Path
 import pipeline
 import project as pj
 
-REPO = Path(__file__).resolve().parent.parent
-TEST_FOLDER = REPO / "data" / "TEMP_test_SW"
-ROI_SOURCE = REPO / "data" / "26-11-03 - Subcel det - AFM PC3 cytoskeletal targets BR1" / "roi"
-MAP = "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"
+# Example map: uv run python example_data/get_example_data.py
+TEST_FOLDER = Path(__file__).resolve().parent / "example_data"
+ROI_SOURCE = TEST_FOLDER / "roi"
+MAP = "02_CTLR-data-2021.05.27-16.42.59.150.jpk-force-map"
 
 
 @unittest.skipUnless((TEST_FOLDER / MAP).exists() and (ROI_SOURCE / MAP.replace(".jpk-force-map", ".json")).exists(),

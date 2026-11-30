@@ -6,7 +6,7 @@ run, so every equation is rendered here to an inline SVG (matplotlib mathtext,
 glyphs as paths) and the MathJax scripts are removed. Images are embedded as
 base64. Run after editing manual.html or the screenshots:
 
-    uv run python afm_gui/build_manual.py
+    uv run python build_manual.py
 """
 
 import base64

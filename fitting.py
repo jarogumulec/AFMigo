@@ -1,9 +1,9 @@
-"""Fitting engine of the AFM elasticity GUI; forces and lengths use nN and µm.
+"""Fitting engine of AFMigo; forces and lengths use nN and µm.
 
-Independent copy of the fitting code from ``elasticity/afm_cytd.py`` (repository
-state of 2026-11-19, extended with baseline degree 0–3, loss, AtomicJ-like grid
-contact and segment handling). The research notebooks keep using
-``elasticity/``; this module serves the GUI and its project pipeline only.
+Hertz, Hertz with bottom-effect correction (Garcia 2018, Dimitriadis 2002), DMT
+and JKR for spherical tips; contact detection (crossing, derivative, AtomicJ-like
+grid), polynomial baseline of degree 0–3, soft_l1 or L2 loss, approach or
+reversed retract. Developed from the research code of the authors' laboratory.
 """
 
 from __future__ import annotations
@@ -203,7 +203,7 @@ CONTACT_METHODS = ("crossing", "derivative", "grid")
 LOSSES = ("soft_l1", "linear")
 # 0 = constant offset and 1 = offset + tilt as in JPK DP (Baseline operation) and AtomicJ.
 BASELINE_DEGREES = (0, 1, 2, 3)
-MAX_INDENTATION_UM = None  # whole branch; depth test in elasticity_01_CytD_strategy.ipynb showed no gain
+MAX_INDENTATION_UM = None  # whole branch; limiting the depth gave no gain in tests on measured data
 CHI_MAX = 0.4
 # Contact search window around the candidate (µm before, µm after).
 CONTACT_WINDOW_UM = (1.5, 0.3)

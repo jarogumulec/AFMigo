@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+# measured data: downloaded by example_data/get_example_data.py, not versioned
+*.jpk-force-map
+example_data/afm_project/
+validation/fits/

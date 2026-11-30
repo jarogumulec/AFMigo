@@ -17,9 +17,9 @@ except ImportError:  # GUI dependencies not installed
 import pipeline
 import project as pj
 
-REPO = Path(__file__).resolve().parent.parent
-TEST_FOLDER = REPO / "data" / "TEMP_test_SW"
-MAP = "PC3_DMSO-data-2026.11.03-17.07.43.420.jpk-force-map"
+# Example map: uv run python example_data/get_example_data.py
+TEST_FOLDER = Path(__file__).resolve().parent / "example_data"
+MAP = "02_CTLR-data-2021.05.27-16.42.59.150.jpk-force-map"
 
 
 @unittest.skipUnless(QApplication is not None and (TEST_FOLDER / MAP).exists(), "PySide6 or test data not available")
@@ -56,7 +56,7 @@ class GuiTests(unittest.TestCase):
             self.wait(lambda: MAP in window.map_cache)
             self.assertIn(MAP, window.map_cache)
             # Draw a square cell in the centre and save it.
-            window.annotate.add_cell([[15, 15], [35, 15], [35, 35], [15, 35]])
+            window.annotate.add_cell([[25, 25], [50, 25], [50, 50], [25, 50]])  # contains pixel (8, 8) on 70 µm
             self.assertTrue(window.annotate.dirty)
             window.annotate.save()
             roi = json.loads((project.root / "roi" / MAP.replace(".jpk-force-map", ".json")).read_text())

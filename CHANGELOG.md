@@ -1,8 +1,22 @@
-# Changelog – AFM elasticity GUI
+# Changelog – AFMigo
+
+AFMigo was called "AFM elasticity" up to 0.2.0 and was developed in a private research repository.
 
 Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
 new functions. The version is set in `pyproject.toml` and `project.py`
 (`CODE_VERSION`); `build_release.py` refuses to build if they differ.
+
+## 0.2.1 – 2026-11-30 (pre-release, testing)
+
+Fitting and results unchanged from 0.2.0.
+
+- Renamed to AFMigo (AFM Integrated Graph Outcomes); public repository, license GPL-3.0-or-later.
+- Release zips `afmigo-<version>-windows.zip` and `-macos.zip`, launchers `AFMigo.bat` and `AFMigo.command`.
+- Tip library and presets in the settings folder `afmigo`; the former folder `afm-elasticity` is taken over
+  at the first start.
+- Public example map (`example_data/`, downloaded from the release `example-data`); tests use it.
+- Validation against JPK Data Processing and AtomicJ on the example map (`validation/`).
+- Manual: references to unpublished notebooks removed.
 
 ## 0.2.0 – 2026-11-25 (pre-release, testing)
 

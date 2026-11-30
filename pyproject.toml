@@ -1,7 +1,8 @@
 [project]
-name = "afm-elasticity-gui"
-version = "0.2.0"
-description = "Desktop GUI for evaluating JPK AFM force maps (elasticity)"
+name = "afmigo"
+version = "0.2.1"
+description = "AFMigo (AFM Integrated Graph Outcomes): your friend for AFM data analysis"
+license = "GPL-3.0-or-later"
 requires-python = "==3.14.*"
 # Versions pinned to those tested in the repository environment.
 dependencies = [
