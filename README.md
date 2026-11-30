@@ -22,11 +22,12 @@ under Help › Manual). Changes between versions: `CHANGELOG.md`.
 
 Status: test releases (0.x). Results must be checked by the user.
 
-> **How the code was written.** Most of the code was written by an AI coding
-> assistant from the author's specifications ("vibe-coded"); the author judged
-> the program by its results, not by reviewing every line. Correctness is
-> checked by unit tests on synthetic curves, by comparison with JPK Data
-> Processing and AtomicJ on the same curves (`validation/`) and by fitting
+> **Use of generative AI.** Most of the code was generated with an AI coding
+> assistant (Claude Code, Anthropic) from specifications, decisions and
+> reviews of the author, who is responsible for the design, the validation and
+> the results. Validation is based on the outputs rather than on line-by-line
+> review of the code: unit tests on synthetic curves, comparison with JPK Data
+> Processing and AtomicJ on the same curves (`validation/`) and fits of
 > finite-element simulations of a cell with a known modulus (to be published
 > with a collaborator). Check the results on your own data.
 
@@ -86,10 +87,11 @@ Instrum 2014; 85: 063703, doi:10.1063/1.4881683; GPL-3.0) was the starting
 point: it is the program the AFM facility used for these data, and AFMigo was
 written to reproduce and extend that evaluation.
 
-- Taken over (reimplemented in Python following the AtomicJ source): the
-  contact search "classical focused grid" (`ClassicalFlexibleEstimator`,
-  `FocusedGridIntegerSearch`) and the JKR contact parameterized as in
-  `JKRLikeContact`. Equality of results with AtomicJ is not guaranteed; see
+- Implemented in Python following the published AtomicJ source code (GPL-3.0):
+  the contact search "classical focused grid" (`ClassicalFlexibleEstimator`,
+  `FocusedGridIntegerSearch`) and the parameterization of the JKR contact
+  model (Johnson, Kendall and Roberts 1971) by the load at zero indentation
+  (`JKRLikeContact`). Equality of results with AtomicJ is not guaranteed; see
   `validation/`.
 - Inspired by AtomicJ: the selectable degree of the polynomial baseline, the
   presets that mimic its settings (AtomicJ-like, facility setting) and the
