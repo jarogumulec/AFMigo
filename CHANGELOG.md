@@ -6,6 +6,11 @@ Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
 new functions. The version is set in `pyproject.toml` and `project.py`
 (`CODE_VERSION`); `build_release.py` refuses to build if they differ.
 
+## Unreleased
+
+- Manual moved to `docs/`, which is also the website (GitHub Pages, https://jarogumulec.github.io/AFMigo/);
+  in the release zips under `app/docs/`.
+
 ## 0.2.1 – 2026-11-30 (pre-release, testing)
 
 Fitting and results unchanged from 0.2.0.

@@ -26,7 +26,8 @@ from gui_widgets import AnnotateTab, CurvesTab, PandasModel, run_in_background
 
 APP_NAME = "AFMigo"
 # The standalone manual works offline (equations as SVG); manual.html needs internet for MathJax.
-MANUAL = next(p for p in (Path(__file__).resolve().parent / name for name in
+# Manual and website live in docs/ (GitHub Pages: https://jarogumulec.github.io/AFMigo/).
+MANUAL = next(p for p in (Path(__file__).resolve().parent / "docs" / name for name in
                           ("manual_standalone.html", "manual.html")) if p.exists())
 
 

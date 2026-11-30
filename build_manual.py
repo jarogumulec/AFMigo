@@ -48,12 +48,12 @@ def render_svg(tex: str, display: bool) -> str:
     return svg.replace("<svg ", f'<svg role="img" aria-label="{tex_to_mathtext(tex)}" style="{style}" ', 1)
 
 
-def build(source=HERE / "manual.html", target=HERE / "manual_standalone.html"):
+def build(source=HERE / "docs" / "manual.html", target=HERE / "docs" / "manual_standalone.html"):
     html = source.read_text(encoding="utf-8")
     html = re.sub(r"<script[^>]*>.*?</script>\s*", "", html, flags=re.S)   # MathJax not needed
 
     def embed_image(match):
-        data = base64.b64encode((HERE / match.group(1)).read_bytes()).decode("ascii")
+        data = base64.b64encode((source.parent / match.group(1)).read_bytes()).decode("ascii")
         return f'src="data:image/png;base64,{data}"'
 
     html, images = re.subn(r'src="(manual_images/[^"]+\.png)"', embed_image, html)

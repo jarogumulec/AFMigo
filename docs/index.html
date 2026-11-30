@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFMigo – AFM Integrated Graph Outcomes</title>
+<meta name="description" content="AFMigo: desktop app for JPK AFM force maps of living cells. Young's modulus per pixel with finite-thickness correction, cell annotation, curve inspection, reports.">
+<style>
+body { font-family: -apple-system, "Segoe UI", sans-serif; max-width: 980px; margin: 2em auto; padding: 0 1em;
+       line-height: 1.5; color: #222; }
+h1, h2, h3 { color: #234; }
+h1 { margin-bottom: .1em; }
+h2 { border-bottom: 1px solid #ccc; padding-bottom: .2em; margin-top: 2em; }
+.tagline { font-size: 115%; color: #456; margin-top: 0; }
+table { border-collapse: collapse; margin: .6em 0; width: 100%; }
+th, td { border: 1px solid #ccc; padding: .3em .6em; vertical-align: top; text-align: left; }
+th { background: #f0f3f6; }
+code { background: #f3f3f3; padding: 0 .2em; }
+.note { background: #fff8e0; border-left: 4px solid #e0b000; padding: .5em 1em; }
+.buttons a { display: inline-block; margin: .2em .6em .2em 0; padding: .45em 1em; border-radius: 4px;
+             background: #234; color: #fff; text-decoration: none; }
+.buttons a.secondary { background: #f0f3f6; color: #234; border: 1px solid #ccd; }
+img { max-width: 100%; border: 1px solid #ddd; }
+footer { margin-top: 3em; color: #666; font-size: 90%; }
+</style>
+</head>
+<body>
+<h1>AFMigo</h1>
+<p class="tagline">AFM Integrated Graph Outcomes: your friend for AFM data analysis.</p>
+
+<p class="buttons">
+  <a href="https://github.com/jarogumulec/AFMigo/releases">Download</a>
+  <a class="secondary" href="manual.html">Manual</a>
+  <a class="secondary" href="https://github.com/jarogumulec/AFMigo">Source code</a>
+</p>
+
+<img src="screen.png" alt="AFMigo: modulus map of a cell and the force curve of the selected pixel with fits of all models">
+
+<p>Open source desktop tool for evaluating JPK force maps of living cells: annotate cells, fit the Young's modulus per
+pixel, inspect curves, exclude pixels and export tables and a report, for one data set (a folder of maps that belong
+together). Windows and macOS; written in Python.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li>Contact models for spherical tips: Hertz, Hertz with bottom-effect correction for the finite thickness of the
+      cell (Garcia 2018; Dimitriadis 2002), DMT, JKR.</li>
+  <li>Local cell thickness from the substrate plane under the cell; evaluable region by the validity of the
+      correction.</li>
+  <li>Contact detection: crossing (default), derivative, AtomicJ-like grid; polynomial baseline of degree 0–3;
+      approach or retract.</li>
+  <li>A project folder per data set: tips with time ranges, conditions, cell outlines, settings and results per
+      settings; results of older versions are kept.</li>
+  <li>Output: <code>cells.csv</code>, <code>cells.xlsx</code>, <code>pixels.csv</code>, <code>report.html</code>.</li>
+</ul>
+
+<h2>Install</h2>
+<table>
+<tr><th>Windows 10/11</th><td>Download <code>afmigo-&lt;version&gt;-windows.zip</code> from
+  <a href="https://github.com/jarogumulec/AFMigo/releases">Releases</a>, unzip it anywhere you can write and start
+  <code>AFMigo.bat</code>.</td></tr>
+<tr><th>macOS 12+</th><td>Download <code>afmigo-&lt;version&gt;-macos.zip</code>, unzip it, right-click
+  <code>AFMigo.command</code> › Open and confirm (the launcher is not signed).</td></tr>
+<tr><th>From source</th><td>With <a href="https://docs.astral.sh/uv/">uv</a>: <code>uv sync</code>, then
+  <code>uv run python gui_app.py [data folder]</code>.</td></tr>
+</table>
+<p>The first start installs Python and the libraries (about 300 MB, internet once). Test releases (0.x): results
+must be checked by the user.</p>
+
+<h2>Documentation</h2>
+<ul>
+  <li><a href="manual.html">Manual</a>: every button and setting, the mathematics of the fit
+      (<a href="manual_standalone.html">single-file version</a> for offline use, also under Help › Manual in the
+      program).</li>
+  <li><a href="https://github.com/jarogumulec/AFMigo/blob/main/CHANGELOG.md">Changes between versions</a>.</li>
+  <li><a href="https://github.com/jarogumulec/AFMigo/tree/main/validation">Validation</a>: comparison with JPK Data
+      Processing and AtomicJ on a public example map.</li>
+</ul>
+
+<h2>Use of generative AI</h2>
+<p class="note">Most of the code was generated with an AI coding assistant (Claude Code, Anthropic) from
+specifications, decisions and reviews of the author, who is responsible for the design, the validation and the
+results. Validation is based on the outputs rather than on line-by-line review of the code: unit tests on synthetic
+curves, comparison with JPK Data Processing and AtomicJ on the same curves and fits of finite-element simulations of a
+cell with a known modulus (to be published with a collaborator). Check the results on your own data.</p>
+
+<h2>Relation to AtomicJ</h2>
+<p><a href="https://github.com/pawelHerm/AtomicJ">AtomicJ</a> (P. Hermanowicz et al., Rev Sci Instrum 2014; 85: 063703,
+<a href="https://doi.org/10.1063/1.4881683">doi:10.1063/1.4881683</a>; GPL-3.0) was the starting point. The contact
+search “classical focused grid” and the parameterization of the JKR contact model are implemented in Python
+following the published AtomicJ source code; details in the
+<a href="https://github.com/jarogumulec/AFMigo#relation-to-atomicj">README</a>.</p>
+
+<h2>License</h2>
+<p>GPL-3.0-or-later. Developed at the Department of Pathological Physiology, Faculty of Medicine, Masaryk University,
+Brno.</p>
+
+<footer>AFMigo · <a href="https://github.com/jarogumulec/AFMigo">github.com/jarogumulec/AFMigo</a></footer>
+</body>
+</html>

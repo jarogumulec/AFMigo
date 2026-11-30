@@ -39,7 +39,7 @@ DIST = HERE / "dist"
 UV_TARGET = "uv-x86_64-pc-windows-msvc.zip"
 UV_MAC_TARGETS = {"uv-arm64": "uv-aarch64-apple-darwin.tar.gz", "uv-x86_64": "uv-x86_64-apple-darwin.tar.gz"}
 APP_FILES = ["fitting.py", "project.py", "pipeline.py", "report.py", "gui_app.py", "gui_widgets.py", "gui_help.py",
-             "manual.html", "manual_standalone.html", "pyproject.toml", "uv.lock", ".python-version", "README.md", "CHANGELOG.md", "LICENSE"]
+             "pyproject.toml", "uv.lock", ".python-version", "README.md", "CHANGELOG.md", "LICENSE"]
 
 START = r"""@echo off
 setlocal
@@ -243,7 +243,10 @@ def build_platform(platform: str, ver: str, commit: str) -> Path:
     app.mkdir(parents=True)
     for file in APP_FILES:
         shutil.copy2(HERE / file, app / file)
-    shutil.copytree(HERE / "manual_images", app / "manual_images")
+    (app / "docs").mkdir()
+    for file in ("manual.html", "manual_standalone.html"):
+        shutil.copy2(HERE / "docs" / file, app / "docs" / file)
+    shutil.copytree(HERE / "docs" / "manual_images", app / "docs" / "manual_images")
     if platform == "windows":
         uv = uv_binaries(folder)
         texts = {"AFMigo.bat": START, "AFMigo (console).bat": CONSOLE,

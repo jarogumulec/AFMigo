@@ -2,7 +2,7 @@
 
 **AFM Integrated Graph Outcomes: your friend for AFM data analysis.**
 
-![AFMigo: modulus map of a cell and the force curve of the selected pixel with fits of all models](screen.png)
+![AFMigo: modulus map of a cell and the force curve of the selected pixel with fits of all models](docs/screen.png)
 
 Open source Python-based desktop tool for evaluating JPK force maps of living cells: annotate cells,
 fit the Young's modulus per pixel, inspect curves, exclude pixels and export
@@ -19,7 +19,8 @@ tables and a report, for one data set (a folder of maps that belong together).
   are kept.
 - Output: cells.csv, cells.xlsx, pixels.csv, report.html.
 
-Manual with every setting and the mathematics: `manual.html` (in the program
+Website and manual (every setting, the mathematics):
+**https://jarogumulec.github.io/AFMigo/** (source in `docs/`; in the program
 under Help › Manual). Changes between versions: `CHANGELOG.md`.
 
 Status: test releases (0.x). Results must be checked by the user.
@@ -78,7 +79,7 @@ Validation results: `validation/README.md`.
 | `pipeline.py` | parallel processing with resume, exclusion categories, cell summary |
 | `report.py` | tables and HTML report |
 | `gui_app.py`, `gui_widgets.py`, `gui_help.py` | PySide6 GUI and hover help |
-| `manual.html`, `manual_images/`, `build_manual.py` | manual; `manual_standalone.html` is built from it |
+| `docs/` | website (GitHub Pages): `index.html`, manual `manual.html` with `manual_images/`; `manual_standalone.html` (offline, used by the program) is built by `build_manual.py` |
 | `build_release.py` | release zips for Windows and macOS |
 | `example_data/`, `validation/`, `test_*.py` | example map (download), validation, tests |
 
