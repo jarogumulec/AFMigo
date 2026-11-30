@@ -2,13 +2,12 @@
 
 **AFM Integrated Graph Outcomes: your friend for AFM data analysis.**
 
-Desktop tool for evaluating JPK force maps of living cells: annotate cells,
+Open source Python-based desktop tool for evaluating JPK force maps of living cells: annotate cells,
 fit the Young's modulus per pixel, inspect curves, exclude pixels and export
 tables and a report, for one data set (a folder of maps that belong together).
 
 - Models for spherical tips: Hertz, Hertz with bottom-effect correction for
-  the finite thickness of the cell (Garcia 2018, recommended; Dimitriadis 2002
-  for comparison), DMT, JKR.
+  the finite thickness of the cell (Garcia 2018; Dimitriadis 2002), DMT, JKR.
 - Local cell thickness from the substrate plane under the cell; evaluable
   region by the validity of the correction.
 - Contact detection: crossing (default), derivative, AtomicJ-like grid;
@@ -22,6 +21,14 @@ Manual with every setting and the mathematics: `manual.html` (in the program
 under Help › Manual). Changes between versions: `CHANGELOG.md`.
 
 Status: test releases (0.x). Results must be checked by the user.
+
+> **How the code was written.** Most of the code was written by an AI coding
+> assistant from the author's specifications ("vibe-coded"); the author judged
+> the program by its results, not by reviewing every line. Correctness is
+> checked by unit tests on synthetic curves, by comparison with JPK Data
+> Processing and AtomicJ on the same curves (`validation/`) and by fitting
+> finite-element simulations of a cell with a known modulus (to be published
+> with a collaborator). Check the results on your own data.
 
 ## Install
 
@@ -71,6 +78,26 @@ Validation results: `validation/README.md`.
 | `manual.html`, `manual_images/`, `build_manual.py` | manual; `manual_standalone.html` is built from it |
 | `build_release.py` | release zips for Windows and macOS |
 | `example_data/`, `validation/`, `test_*.py` | example map (download), validation, tests |
+
+## Relation to AtomicJ
+
+[AtomicJ](https://github.com/pawelHerm/AtomicJ) (P. Hermanowicz et al., Rev Sci
+Instrum 2014; 85: 063703, doi:10.1063/1.4881683; GPL-3.0) was the starting
+point: it is the program the AFM facility used for these data, and AFMigo was
+written to reproduce and extend that evaluation.
+
+- Taken over (reimplemented in Python following the AtomicJ source): the
+  contact search "classical focused grid" (`ClassicalFlexibleEstimator`,
+  `FocusedGridIntegerSearch`) and the JKR contact parameterized as in
+  `JKRLikeContact`. Equality of results with AtomicJ is not guaranteed; see
+  `validation/`.
+- Inspired by AtomicJ: the selectable degree of the polynomial baseline, the
+  presets that mimic its settings (AtomicJ-like, facility setting) and the
+  per-pixel export of moduli.
+- Added in AFMigo: bottom-effect correction for the finite cell thickness with
+  the local thickness from the substrate plane, the evaluable region, contact
+  detection by crossing, cell outlines and projects per data set, exclusion
+  categories, results per settings and version.
 
 ## License
 
