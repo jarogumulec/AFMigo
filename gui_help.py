@@ -80,8 +80,8 @@ HELP = {
                         "hydrodynamic drag). 2 recommended; 3 for strongly curved baselines; 0 (offset) and 1 (offset + tilt) "
                         "as in JPK DP and AtomicJ, for comparison.",
                         "Mathematics › Indentation"),
-    "Loss (linear = L2)": ("Loss", "soft_l1 (recommended): robust least squares, spikes count less. linear: ordinary "
-                           "least squares (L2), as in AtomicJ.", "Mathematics › Loss"),
+    "Loss": ("Loss", "L1 soft (recommended; soft_l1 in the project file): robust least squares, spikes count "
+             "less. L2 linear (linear): ordinary least squares, as in AtomicJ.", "Mathematics › Loss"),
     "Contact window before candidate (µm)": ("Contact window before", "How far before the contact candidate the "
                                              "fitted contact may lie (crossing, derivative). Not used by grid. A "
                                              "contact at the window bound marks the fit as bad.",
@@ -124,8 +124,16 @@ HELP = {
     "Process annotated maps": ("Process", "Fits annotated maps that are not fitted with the current settings or whose "
                                "ROI changed; runs in parallel and resumes after interruption.", "Run / Report"),
     "refit all": ("refit all", "Fits all annotated maps again with the current settings.", "Run / Report"),
-    "Write report (CSV, XLSX, HTML)": ("Write report", "Creates cells.csv, cells.xlsx, pixels.csv and report.html in "
-                                       "afm_project/report/<hash>/.", "Run / Report"),
+    "Write report after processing (CSV, XLSX, HTML)": ("Write report", "After processing (also when nothing was "
+                                                        "left to process) creates cells.csv, cells.xlsx, pixels.csv "
+                                                        "and report.html in afm_project/report/<hash>/.",
+                                                        "Run / Report"),
+    "Snap to map border": ("Snap to map border", "Vertices closer than half a pixel to the border of the map (or "
+                           "outside it) are placed on the border; corners included. A cell cut by the scan border "
+                           "can then be outlined exactly along it.", "Annotate"),
+    "Draw as excluded object": ("Excluded object", "The next polygons mark objects that are not analysed but must "
+                                "not count as background for the substrate plane: debris, small parts of cells at the "
+                                "map border. Drawn grey and dashed.", "Annotate"),
     "Open report": ("Open report", "Opens report.html in the web browser.", "Run / Report"),
     # curves
     "Map:": ("Map", "Modulus of any fitted model (kept pixels; exclusions are decided on the primary model), "

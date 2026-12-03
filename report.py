@@ -15,6 +15,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib import colormaps  # noqa: E402
+from matplotlib import patheffects  # noqa: E402
 from matplotlib.colors import PowerNorm  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 import numpy as np  # noqa: E402
@@ -79,9 +80,16 @@ def _map_figure(job):
         if norm is not None:
             colorbar.set_ticks([t for t in MaxNLocator(6).tick_values(0, vmax) if t <= vmax])
         for cell_id, cell in cells.items():
-            vertices = np.asarray(cell["vertices_um"])
+            box = ax.get_window_extent()
+            point = ax.figure.dpi / 72  # 1 point: the outline just touches the inner edge of the frame
+            inset = (point * info["size_x_um"] / max(box.width, 1), point * info["size_y_um"] / max(box.height, 1))
+            vertices = fitting.display_vertices(cell["vertices_um"], info, inset)
+            if cell.get("exclude"):  # excluded object: not analysed
+                ax.plot(*np.vstack([vertices, vertices[0]]).T, color="#9e9e9e", lw=1, ls="--")
+                continue
             ax.plot(*np.vstack([vertices, vertices[0]]).T, color="cyan", lw=1)
-            ax.text(*vertices.mean(axis=0), str(cell_id), color="white", fontsize=9)
+            ax.text(*vertices.mean(axis=0), str(cell_id), color="white", fontsize=12, fontweight="bold", ha="center",
+                    va="center", path_effects=[patheffects.withStroke(linewidth=3, foreground="black")])
         if zone.min() < 0.5 < zone.max():
             ax.contour(xs, ys, zone, levels=[0.5], colors=["white"], linestyles="--", linewidths=1)
         if nucleus.max() > 0.5:

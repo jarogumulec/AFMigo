@@ -6,8 +6,18 @@ Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
 new functions. The version is set in `pyproject.toml` and `project.py`
 (`CODE_VERSION`); `build_release.py` refuses to build if they differ.
 
-## Unreleased
+## 0.3.0 – 2026-12-03 (pre-release, testing)
 
+Fitting of curves unchanged from 0.2.0; results change only where objects are drawn as excluded.
+
+- Settings reflow when the window is narrow (minimum width about half of before); macOS kept form fields at
+  their size hint and cropped them (issue #5).
+- Display names: Hertz BEC Garcia, Hertz BEC Dimitriadis; loss L1 soft and L2 linear. Project files and result
+  tables keep the identifiers (`Hertz_BEC`, `soft_l1`, …). h_min is shown next to δ_ref (issue #6).
+- Run / Report: the report is written after processing (tick mark, on by default) instead of a separate button.
+- Annotate: snap vertices to the map border (default on; outlines on the border are drawn 1 point inside,
+  stored on the border; cell numbers larger, white with a black outline); objects drawn as excluded are kept out of the
+  background for the substrate plane but not analysed (ROI key `"exclude": true`).
 - Manual moved to `docs/`, which is also the website (GitHub Pages, https://jarogumulec.github.io/AFMigo/);
   in the release zips under `app/docs/`.
 

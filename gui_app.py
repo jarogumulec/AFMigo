@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSpinBox, QSplitter, QTableView,
@@ -219,13 +219,14 @@ class SettingsTab(QWidget):
         self.preset = QComboBox()
         self.segment = QComboBox()
         self.segment.addItems(["approach", "retract"])
-        self.models = {m: QCheckBox(m) for m in pj.MODELS}
+        self.models = {m: QCheckBox(pj.model_label(m)) for m in pj.MODELS}
         self.contact = QComboBox()
         self.contact.addItems(["crossing", "grid", "derivative"])
         self.degree = QComboBox()
         self.degree.addItems(["0", "1", "2", "3"])
         self.loss = QComboBox()
-        self.loss.addItems(["soft_l1", "linear"])
+        for value, label in pj.LOSS_LABELS.items():
+            self.loss.addItem(label, value)
         self.window_before = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.1)
         self.window_after = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=5, singleStep=0.1)
         self.area = QComboBox()
@@ -234,49 +235,72 @@ class SettingsTab(QWidget):
             self.area.addItem(label, value)
         self.nucleus = QDoubleSpinBox(decimals=1, minimum=2, maximum=40, singleStep=1)
         self.primary = QComboBox()
-        self.primary.addItems(list(pj.MODELS))
+        for model in pj.MODELS:
+            self.primary.addItem(pj.model_label(model), model)
         self.rmse = QDoubleSpinBox(decimals=2, minimum=1, maximum=20, singleStep=0.5)
         self.min_pixels = QSpinBox(minimum=1, maximum=1000)
         self.depth = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.05)
         self.hash_label = QLabel()
         self.hash_label.setWordWrap(True)
         self.hmin_label = QLabel()
+        self.hmin_label.setWordWrap(True)
 
+        # Rows reflow when the window is narrow (macOS keeps form fields at their size hint by default).
         preset_box = QGroupBox("Presets (stored on this computer)")
-        preset_row = QHBoxLayout(preset_box)
-        preset_row.addWidget(self.preset, stretch=1)
-        for label, slot in (("Load into form", self.load_preset), ("Save form as preset…", self.save_preset),
-                            ("Delete preset", self.delete_preset), ("Copy from another project…", self.copy_project)):
+        preset_grid = QGridLayout(preset_box)
+        preset_grid.addWidget(self.preset, 0, 0, 1, 2)
+        for i, (label, slot) in enumerate((("Load into form", self.load_preset), ("Save form as preset…", self.save_preset),
+                                           ("Delete preset", self.delete_preset),
+                                           ("Copy from another project…", self.copy_project))):
             button = QPushButton(label)
             button.clicked.connect(slot)
-            preset_row.addWidget(button)
+            preset_grid.addWidget(button, 1 + i // 2, i % 2)
 
-        fit_box = QGroupBox("Fit (changes require processing; results go to a new folder)")
+        fit_box = QGroupBox("Fit")
         form = QFormLayout(fit_box)
+        fit_note = QLabel("Changes require processing; results go to a new folder.")
+        fit_note.setWordWrap(True)
+        form.addRow(fit_note)
         form.addRow("Segment", self.segment)
-        models = QHBoxLayout()
-        for box in self.models.values():
-            models.addWidget(box)
+        models = QGridLayout()
+        for i, box in enumerate(self.models.values()):
+            models.addWidget(box, i // 2, i % 2)
         form.addRow("Models", models)
         form.addRow("Contact method", self.contact)
         form.addRow("Baseline degree", self.degree)
-        form.addRow("Loss (linear = L2)", self.loss)
+        form.addRow("Loss", self.loss)
         form.addRow("Contact window before candidate (µm)", self.window_before)
         form.addRow("Contact window after candidate (µm)", self.window_after)
-        eval_box = QGroupBox("Evaluation (applied when loading; no refitting)")
+        eval_box = QGroupBox("Evaluation")
         eform = QFormLayout(eval_box)
+        eval_note = QLabel("Applied when results are loaded; no refitting.")
+        eval_note.setWordWrap(True)
+        eform.addRow(eval_note)
         eform.addRow("Area", self.area)
         eform.addRow("Primary model (decides exclusions)", self.primary)
         eform.addRow("Max RMSE / noise for a good fit", self.rmse)
         eform.addRow("Min pixels per cell", self.min_pixels)
-        eform.addRow("Evaluable region: typical indentation δ_ref (µm)", self.depth)
-        eform.addRow("", self.hmin_label)
+        depth_row = QHBoxLayout()
+        depth_row.addWidget(self.depth)
+        depth_row.addWidget(self.hmin_label, stretch=1)
+        eform.addRow("Evaluable region: typical indentation δ_ref (µm)", depth_row)
         eform.addRow("Nucleus zone diameter (µm)", self.nucleus)
+        for combo in (self.preset, self.area, self.primary):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(16)
+        for layout_ in (form, eform):
+            layout_.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            layout_.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+            for row in range(layout_.rowCount()):
+                item = layout_.itemAt(row, QFormLayout.LabelRole)
+                if item is not None and isinstance(item.widget(), QLabel):
+                    item.widget().setWordWrap(True)
         self.depth.valueChanged.connect(self.update_hmin)
         self.contact.currentTextChanged.connect(self.update_window_state)
         save = QPushButton("Save settings to project")
         save.clicked.connect(self.save)
         help_label = QLabel("Help > Manual explains every setting and the mathematics behind it.")
+        help_label.setWordWrap(True)
         layout = QVBoxLayout(self)
         layout.addWidget(preset_box)
         layout.addWidget(fit_box)
@@ -304,13 +328,13 @@ class SettingsTab(QWidget):
             box.setChecked(model in fit["models"])
         self.contact.setCurrentText(fit["contact_method"])
         self.degree.setCurrentText(str(fit["baseline_degree"]))
-        self.loss.setCurrentText(fit["loss"])
+        self.loss.setCurrentIndex(max(self.loss.findData(fit["loss"]), 0))
         self.window_before.setValue(fit["contact_window_um"][0])
         self.window_after.setValue(fit["contact_window_um"][1])
         self.area.setCurrentIndex(max(self.area.findData(pj.RENAMED_AREAS.get(evaluation["area"],
                                                                              evaluation["area"])), 0))
         self.nucleus.setValue(evaluation.get("nucleus_diameter_um", 12.0))
-        self.primary.setCurrentText(evaluation["primary_model"])
+        self.primary.setCurrentIndex(max(self.primary.findData(evaluation["primary_model"]), 0))
         self.rmse.setValue(evaluation["rmse_noise_max"])
         self.min_pixels.setValue(evaluation["min_cell_pixels"])
         self.depth.setValue(evaluation["reference_depth_um"])
@@ -338,10 +362,10 @@ class SettingsTab(QWidget):
         evaluation = dict(self.project.settings["evaluation"])
         fit.update(segment=self.segment.currentText(), models=[m for m, b in self.models.items() if b.isChecked()],
                    contact_method=self.contact.currentText(), baseline_degree=int(self.degree.currentText()),
-                   loss=self.loss.currentText(),
+                   loss=self.loss.currentData(),
                    contact_window_um=[self.window_before.value(), self.window_after.value()])
         evaluation.update(area=self.area.currentData(), nucleus_diameter_um=self.nucleus.value(),
-                          primary_model=self.primary.currentText(),
+                          primary_model=self.primary.currentData(),
                           rmse_noise_max=self.rmse.value(), min_cell_pixels=self.min_pixels.value(),
                           reference_depth_um=self.depth.value())
         return {"fit": fit, "evaluation": evaluation}
@@ -418,7 +442,8 @@ class RunTab(QWidget):
         self.window = window
         self.process_button = QPushButton("Process annotated maps")
         self.force = QCheckBox("refit all")
-        self.report_button = QPushButton("Write report (CSV, XLSX, HTML)")
+        self.write_report = QCheckBox("Write report after processing (CSV, XLSX, HTML)")
+        self.write_report.setChecked(True)
         self.open_button = QPushButton("Open report")
         self.open_button.setEnabled(False)
         self.progress = QProgressBar()
@@ -433,7 +458,7 @@ class RunTab(QWidget):
         self.summary_model = PandasModel()
         self.summary.setModel(self.summary_model)
         buttons = QHBoxLayout()
-        for widget in (self.process_button, self.force, self.report_button, self.open_button):
+        for widget in (self.process_button, self.force, self.write_report, self.open_button):
             buttons.addWidget(widget)
         buttons.addStretch()
         layout = QVBoxLayout(self)
@@ -444,12 +469,11 @@ class RunTab(QWidget):
         layout.addWidget(QLabel("Cells (primary model, kept pixels in the evaluated area):"))
         layout.addWidget(self.summary, stretch=3)
         self.process_button.clicked.connect(self.process)
-        self.report_button.clicked.connect(self.report)
         self.open_button.clicked.connect(self.open_report)
         self.report_path = None
 
     def busy(self, state):
-        for widget in (self.process_button, self.report_button):
+        for widget in (self.process_button, self.write_report):
             widget.setEnabled(not state)
 
     def on_progress(self, done, total, name):
@@ -466,6 +490,8 @@ class RunTab(QWidget):
         if count == 0:
             self.log.appendPlainText("Nothing to process: all annotated maps are fitted with these settings.")
             self.refresh_summary()
+            if self.write_report.isChecked():
+                self.report()
             return
         self.busy(True)
         self.progress.setValue(0)
@@ -478,6 +504,8 @@ class RunTab(QWidget):
                 self.log.appendPlainText(line)
             self.log.appendPlainText(f"Done: {run}")
             self.window.results_changed()
+            if self.write_report.isChecked():
+                self.report()
             if messages:
                 errors = sum(line.startswith("ERROR") for line in messages)
                 QMessageBox.warning(self, "Processing", f"{errors} maps failed, {len(messages) - errors} maps "

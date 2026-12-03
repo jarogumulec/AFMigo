@@ -74,6 +74,16 @@ class GuiTests(unittest.TestCase):
             self.assertIn(pixel, pj.Project.open(tmp).manual_exclusions(MAP))
             rows = window.results.loc[(window.results["map"] == MAP) & (window.results["pixel"] == pixel)]
             self.assertEqual(set(rows["exclusion"]), {"manual"})
+            # Settings show display names but store identifiers.
+            settings = window.settings
+            settings.loss.setCurrentIndex(settings.loss.findData("linear"))
+            settings.primary.setCurrentIndex(settings.primary.findData("Hertz_BEC"))
+            self.assertEqual(settings.loss.currentText(), "L2 linear")
+            self.assertEqual(settings.primary.currentText(), "Hertz BEC Garcia")
+            form = settings.form()
+            self.assertEqual((form["fit"]["loss"], form["evaluation"]["primary_model"]), ("linear", "Hertz_BEC"))
+            self.assertTrue(window.annotate.snap.isChecked())
+            self.assertTrue(window.run.write_report.isChecked())
             window.close()
             window.map_cache.clear()
 

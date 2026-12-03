@@ -112,6 +112,25 @@ class PipelineTests(unittest.TestCase):
         whole = pipeline.cell_summary(self.project, data)
         self.assertLessEqual(nucleus_summary["pixels"].sum(), whole["pixels"].sum())
 
+    def test_excluded_objects_are_not_background_and_not_fitted(self):
+        import fitting
+        path = self.project.raw_dir / MAP
+        before = fitting.map_context(path, self.project.roi_dir)
+        roi = json.loads(self.roi.read_text(encoding="utf-8"))
+        corner = [[0, 0], [12, 0], [12, 12], [0, 12]]            # background corner of the 70 µm map
+        tiny = [[69.0, 69.0], [69.5, 69.0], [69.5, 69.5]]        # contains no pixel centre: allowed
+        roi["cells"] += [{"id": 98, "vertices_um": corner, "exclude": True},
+                         {"id": 99, "vertices_um": tiny, "exclude": True}]
+        self.roi.write_text(json.dumps(roi), encoding="utf-8")
+        after = fitting.map_context(path, self.project.roi_dir)
+        self.assertEqual(after["excluded_ids"], {98, 99})
+        self.assertLess(int(((after["labels"] == 0) & after["acquired"]).sum()),
+                        int(((before["labels"] == 0) & before["acquired"]).sum()))
+        pipeline.process(self.project, jobs=1)
+        data = pipeline.load(self.project)
+        self.assertFalse(set(data["cell_id"]) & {98, 99})
+        self.assertEqual(set(data["cell_id"]), {c["id"] for c in roi["cells"] if not c.get("exclude")})
+
     def test_missing_tip_is_refused(self):
         self.project.set_tips([pj.Tip("late", 5.0, valid_from="2030-01-01T00:00")])
         with self.assertRaisesRegex(ValueError, "no tip"):

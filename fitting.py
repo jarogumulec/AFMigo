@@ -556,6 +556,38 @@ def labels_for(info, roi, return_overlap=False):
     return (labels, overlap) if return_overlap else labels
 
 
+def excluded_ids(cells) -> set[int]:
+    """IDs of ROI polygons marked ``"exclude": true``: objects drawn so that they do not count as
+    background (substrate plane), but not analysed (debris, small cell parts at the map border)."""
+    return {int(cell["id"]) for cell in cells if cell.get("exclude")}
+
+
+def snap_to_border(vertices, info, fraction=0.5):
+    """Move vertices closer than ``fraction`` of a pixel to the map border onto the border
+    (corners included); vertices outside the map are moved onto it."""
+    width, height = info["size_x_um"], info["size_y_um"]
+    tol_x, tol_y = fraction * width / info["nx"], fraction * height / info["ny"]
+    snapped = []
+    for x, y in vertices:
+        x = 0.0 if x < tol_x else width if x > width - tol_x else float(x)
+        y = 0.0 if y < tol_y else height if y > height - tol_y else float(y)
+        snapped.append([x, y])
+    return snapped
+
+
+def display_vertices(vertices, info, inset_um=(0.0, 0.0)):
+    """Vertices for drawing only: points on the map border are moved ``inset_um`` (x, y) inwards,
+    so that an outline along the border is not hidden by the frame of the plot."""
+    width, height = info["size_x_um"], info["size_y_um"]
+    dx, dy = inset_um
+    out = np.array(vertices, dtype=float)
+    out[np.isclose(out[:, 0], 0.0), 0] = dx
+    out[np.isclose(out[:, 0], width), 0] = width - dx
+    out[np.isclose(out[:, 1], 0.0), 1] = dy
+    out[np.isclose(out[:, 1], height), 1] = height - dy
+    return out
+
+
 def unique_cells(cells):
     seen = {}
     unique = []
@@ -655,16 +687,19 @@ def map_context(path, roi_dir, preview_data=None, group=None):
               f"{', '.join(f'{duplicate}={original}' for duplicate, original in duplicates)}; "
               "original ROI file is unchanged")
     roi = {**roi, "cells": cells}
+    excluded = excluded_ids(cells)
+    if not [cell for cell in cells if int(cell["id"]) not in excluded]:
+        raise ValueError(f"No cells to analyse in {source} (only excluded objects)")
     labels, overlap = labels_for(info, roi, return_overlap=True)
     if overlap:
         print(f"{path.name}: randomly assigned {overlap} overlapping ROI pixels (reproducible seed)")
     for cell in roi["cells"]:
-        if not np.any(labels == cell["id"]):
+        if int(cell["id"]) not in excluded and not np.any(labels == cell["id"]):
             raise ValueError(f"Cell {cell['id']} contains no pixel centres")
     height, acquired = preview(group, info) if preview_data is None else preview_data
     plane, n_background, plane_mad = substrate_plane(height, acquired, labels, info)
     return {"group": group, "info": info, "labels": labels, "overlap": overlap,
-            "duplicates": duplicates, "plane": plane, "n_background": n_background,
+            "duplicates": duplicates, "plane": plane, "n_background": n_background, "excluded_ids": excluded,
             "plane_mad_um": plane_mad, "height": height, "acquired": acquired}
 
 
@@ -682,7 +717,7 @@ def fit_map(path, roi_dir, radius_um=RADIUS_UM, models=MODELS, segment="approach
         md = curve.metadata
         x, y = int(md["grid index x"]), int(md["grid index y"])
         cell = int(labels[y, x])
-        if not cell:
+        if not cell or cell in context["excluded_ids"]:
             continue
         px, py = pixel_center(x, y, info)
         common = {

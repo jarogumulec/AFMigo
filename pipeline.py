@@ -290,6 +290,8 @@ def nucleus_zone(project: pj.Project, file: str, diameter_um: float) -> pd.DataF
     spacing = max(info["size_x_um"] / info["nx"], info["size_y_um"] / info["ny"])
     rows = []
     for cell in cells:
+        if cell.get("exclude"):
+            continue
         cell_id = int(cell["id"])
         mask = labels == cell_id
         if not mask.any():

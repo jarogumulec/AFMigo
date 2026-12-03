@@ -36,14 +36,22 @@ PROJECT_DIR = "afm_project"
 SETTINGS_FILE = "project.json"
 MAPS_FILE = "maps.csv"
 SCHEMA_VERSION = 1
-CODE_VERSION = "0.2.1"
-CODE_VERSION_NOTE = ("pre-release for testing, 2026-11-30: renamed to AFMigo (formerly AFM elasticity), "
-                     "public repository, example data; fitting unchanged since 0.2.0")
+CODE_VERSION = "0.3.0"
+CODE_VERSION_NOTE = ("pre-release for testing, 2026-12-03: excluded objects and snapping to the map border in "
+                     "Annotate, report after processing, settings layout for narrow windows; fitting unchanged")
 HERTZ_MODELS = ("Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 # Fitted by default; Hertz_BEC_Dimitriadis is optional (comparison with Garcia).
 DEFAULT_MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC")
+# Names shown in the GUI; projects and result tables keep the identifiers.
+MODEL_LABELS = {"DMT": "DMT", "JKR": "JKR", "Hertz": "Hertz", "Hertz_BEC": "Hertz BEC Garcia",
+                "Hertz_BEC_Dimitriadis": "Hertz BEC Dimitriadis"}
+LOSS_LABELS = {"soft_l1": "L1 soft", "linear": "L2 linear"}
+
+
+def model_label(model: str) -> str:
+    return MODEL_LABELS.get(model, model)
 # Informational limit of indentation / local thickness ("about 10 % of the height", Hertz rule of thumb).
 DEPTH_RATIO_WARN = 0.10
 # Calibrated / nominal spring constant outside this range suggests a wrong tip record.

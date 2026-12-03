@@ -141,6 +141,13 @@ Unsaved changes are kept until saved or explicitly discarded. Red crosses mark p
 <p>Draw whole cells; the evaluated area (evaluable region, nucleus zone or whole cell) is chosen later in Settings. Overlapping polygons are allowed:
 a pixel inside two cells is assigned reproducibly at random to one of them. Exactly identical polygons are counted
 once. Saving a changed ROI marks the map for processing.</p>
+<p><b>Snap to map border</b> (on by default): a vertex closer than half a pixel to the border of the map, or outside
+it, is placed on the border; this includes the corners. A cell cut by the scan border can so be outlined exactly
+along it.</p>
+<p><b>Draw as excluded object</b>: the next polygons mark objects that are not analysed but must not count as
+background for the substrate plane, such as debris or small parts of cells at the map border. They are drawn grey and
+dashed and stored in the ROI file with <code>"exclude": true</code>; they need not contain a pixel centre. A map with
+only excluded objects is not processed.</p>
 <figure><img src="manual_images/03_annotate_screen.png" alt="Annotate: end-of-approach height with cell polygons." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Annotate: end-of-approach height with cell polygons.</i></figcaption></figure>
 
 
@@ -170,15 +177,17 @@ another data folder into the form.</p>
 <tr><td>Segment</td><td>approach / retract</td><td>branch of the force curve that is fitted. Approach is recommended:
   the retract of living cells is strongly hysteretic (viscoelastic) and gave 2.4–3.2× higher “moduli” on test data.
   The retract is reversed in time and fitted with the same procedure (all points, contact may lie at the end).</td></tr>
-<tr><td>Models</td><td>DMT, JKR, Hertz, Hertz_BEC, Hertz_BEC_Dimitriadis</td><td>contact models fitted to every
+<tr><td>Models</td><td>DMT, JKR, Hertz, Hertz BEC Garcia, Hertz BEC Dimitriadis</td><td>contact models fitted to every
   pixel (see <a href="#math">Mathematics</a>). Several models can be fitted for comparison; one is primary.
-  Hertz_BEC_Dimitriadis is off by default; it is meant for comparison with Hertz_BEC.</td></tr>
+  Hertz BEC Dimitriadis is off by default; it is meant for comparison with Hertz BEC Garcia. In project files and
+  result tables the models keep the identifiers <code>Hertz_BEC</code> and <code>Hertz_BEC_Dimitriadis</code>.</td></tr>
 <tr><td>Contact method</td><td>crossing / grid / derivative</td><td>how the contact point is found (see
   <a href="#contact">Contact point</a>)</td></tr>
 <tr><td>Baseline degree</td><td>0 / 1 / 2 / 3</td><td>degree of the polynomial describing the force before contact (drift,
   hydrodynamic drag, interference). 2 recommended; 0 (offset) and 1 (offset + tilt) correspond to JPK DP and
   AtomicJ settings and serve for comparison.</td></tr>
-<tr><td>Loss</td><td>soft_l1 / linear (L2)</td><td>robust or ordinary least squares</td></tr>
+<tr><td>Loss</td><td>L1 soft / L2 linear</td><td>robust or ordinary least squares (identifiers <code>soft_l1</code>
+  and <code>linear</code> in the project file)</td></tr>
 <tr><td>Contact window before / after</td><td>µm</td><td>range around the contact candidate in which the fitted contact
   may lie (crossing, derivative). A fitted contact at the window bound marks the fit as not good. Not used by <i>grid</i> (the fields are disabled): like AtomicJ, grid searches the whole branch from 7.5 % of its length to five points before its end.</td></tr>
 </table>
@@ -218,7 +227,8 @@ cell table and report update without refitting.</p>
 <p><b>Process annotated maps</b> fits all annotated maps that are not yet fitted with the current settings or whose
 ROI changed; maps run in parallel and progress is shown. An interrupted run continues where it stopped. <b>refit
 all</b> forces refitting. Maps without ROI are skipped.</p>
-<p><b>Write report</b> creates in <code>report/&lt;hash&gt;/</code>: <code>cells.csv</code>, <code>cells.xlsx</code>
+<p><b>Write report after processing</b> (on by default) writes the report when processing ends, also when nothing
+was left to process. The report is created in <code>report/&lt;hash&gt;/</code>: <code>cells.csv</code>, <code>cells.xlsx</code>
 (sheets cells, maps, tips, settings), <code>pixels.csv</code> and <code>report.html</code> (settings, tips, maps,
 box plots of cell medians with individual points per model, condition table, cell table, height and modulus map of
 every map with ROI, evaluable region, nucleus zone and exclusions).</p>

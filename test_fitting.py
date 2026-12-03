@@ -242,6 +242,15 @@ class ContactFitTests(unittest.TestCase):
         self.assertEqual(used, 0)
         self.assertIn("no background pixels", afm.substrate_warning(used))
 
+    def test_snap_to_border_and_excluded_ids(self):
+        info = {"nx": 10, "ny": 10, "size_x_um": 50, "size_y_um": 50}   # pixel 5 µm, tolerance 2.5 µm
+        snapped = afm.snap_to_border([[2.0, 3.0], [48.0, 49.0], [-1.0, 25.0], [10.0, 52.0], [25.0, 25.0]], info)
+        self.assertEqual(snapped, [[0.0, 3.0], [50, 50], [0.0, 25.0], [10.0, 50], [25.0, 25.0]])
+        cells = [{"id": 1, "vertices_um": []}, {"id": 2, "vertices_um": [], "exclude": True}]
+        self.assertEqual(afm.excluded_ids(cells), {2})
+        shown = afm.display_vertices([[0.0, 50.0], [25.0, 0.0], [50.0, 20.0]], info, (0.1, 0.2))
+        np.testing.assert_allclose(shown, [[0.1, 49.8], [25.0, 0.2], [49.9, 20.0]])
+
     def test_non_overlapping_cells_and_centroid(self):
         info = {"nx": 4, "ny": 2, "size_x_um": 20, "size_y_um": 10}
         roi = {"cells": [

@@ -12,6 +12,7 @@ import pandas as pd
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.colors import Normalize, PowerNorm
 from matplotlib.figure import Figure
+from matplotlib import patheffects
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QRunnable, Qt, QThreadPool, Signal, Slot
@@ -144,6 +145,18 @@ class Canvas(QWidget):
             self.figure.savefig(path, dpi=200, bbox_inches="tight")
 
 
+def border_inset(ax, info, points=1.0):
+    """``points`` of the screen in µm (x, y) for this axes: outlines on the map border are drawn this far
+    inside, so that they just touch the inner edge of the frame."""
+    box = ax.get_window_extent()
+    pixels = points * ax.figure.dpi / 72
+    return pixels * info["size_x_um"] / max(box.width, 1), pixels * info["size_y_um"] / max(box.height, 1)
+
+
+# Cell numbers stay readable on light and dark map colours.
+LABEL_OUTLINE = [patheffects.withStroke(linewidth=3, foreground="black")]
+
+
 def draw_map(ax, values, info, cmap="viridis", norm=None, label="", cells=None, colorbar=True):
     extent = [0, info["size_x_um"], 0, info["size_y_um"]]
     ax.set_facecolor("#bcbcbc")
@@ -153,11 +166,18 @@ def draw_map(ax, values, info, cmap="viridis", norm=None, label="", cells=None, 
         if isinstance(norm, PowerNorm):
             bar.set_ticks([t for t in MaxNLocator(6).tick_values(0, norm.vmax) if t <= norm.vmax])
     for cell_id, cell in (cells or {}).items():
-        vertices = np.asarray(cell["vertices_um"])
+        vertices = fitting.display_vertices(cell["vertices_um"], info, border_inset(ax, info))
+        if cell.get("exclude"):  # drawn only to keep it out of the background; not analysed
+            ax.plot(*np.vstack([vertices, vertices[0]]).T, color="#9e9e9e", lw=1.2, ls="--")
+            ax.text(*vertices.mean(axis=0), f"{cell_id} excl.", color="#e0e0e0", fontsize=10, ha="center",
+                    va="center", path_effects=LABEL_OUTLINE)
+            continue
         ax.plot(*np.vstack([vertices, vertices[0]]).T, color="cyan", lw=1.2)
-        ax.text(*vertices.mean(axis=0), str(cell_id), color="white", fontsize=10)
+        ax.text(*vertices.mean(axis=0), str(cell_id), color="white", fontsize=13, fontweight="bold", ha="center",
+                va="center", path_effects=LABEL_OUTLINE)
     ax.set(xlabel="x (µm)", ylabel="y (µm)")
     return image
+
 
 
 # --- annotation ------------------------------------------------------------------------------
@@ -180,8 +200,11 @@ class AnnotateTab(QWidget):
         self.save_button = QPushButton("Save ROI")
         self.undo_button = QPushButton("Remove last cell")
         self.clear_button = QPushButton("Remove all cells")
+        self.snap = QCheckBox("Snap to map border")
+        self.snap.setChecked(True)
+        self.exclude = QCheckBox("Draw as excluded object")
         buttons = QHBoxLayout()
-        for button in (self.save_button, self.undo_button, self.clear_button):
+        for button in (self.save_button, self.undo_button, self.clear_button, self.snap, self.exclude):
             buttons.addWidget(button)
         buttons.addStretch()
         layout = QVBoxLayout(self)
@@ -221,14 +244,22 @@ class AnnotateTab(QWidget):
         self.selector = fitting.CellPolygonSelector(ax, self.add_cell, useblit=False)
         self.canvas.canvas.draw_idle()
         state = " (unsaved changes)" if self.dirty else ""
-        self.status.setText(f"{len(self.cells)} cells{state}. Click vertices, close a cell by clicking its first "
-                            f"vertex; Esc discards the polygon being drawn.")
+        excluded = sum(bool(c.get("exclude")) for c in self.cells)
+        objects = f" and {excluded} excluded objects" if excluded else ""
+        self.status.setText(f"{len(self.cells) - excluded} cells{objects}{state}. Click vertices, close a polygon by "
+                            f"clicking its first vertex; Esc discards the polygon being drawn.")
 
     def add_cell(self, vertices):
         if len(vertices) < 3:
             return
         next_id = max((c["id"] for c in self.cells), default=0) + 1
-        self.cells.append({"id": next_id, "vertices_um": [list(map(float, v)) for v in vertices]})
+        vertices = [list(map(float, v)) for v in vertices]
+        if self.snap.isChecked():
+            vertices = fitting.snap_to_border(vertices, self.map_data["info"])
+        cell = {"id": next_id, "vertices_um": vertices}
+        if self.exclude.isChecked():
+            cell["exclude"] = True
+        self.cells.append(cell)
         self.dirty = True
         self.redraw()
 
@@ -332,7 +363,7 @@ class CurvesTab(QWidget):
         models = list(self.results["model"].unique()) if self.results is not None else []
         models = sorted(models, key=lambda m: (m != primary, m))
         self.view_keys = [("modulus", m) for m in models] + [("height",), ("thickness",)]
-        labels = [f"modulus {m}" + (" (primary)" if m == primary else "") for m in models] + [
+        labels = [f"modulus {pj.model_label(m)}" + (" (primary)" if m == primary else "") for m in models] + [
             "height", "local thickness h"]
         self.view.blockSignals(True)
         self.view.clear()
@@ -382,7 +413,7 @@ class CurvesTab(QWidget):
             values[kept["grid_y"].astype(int), kept["grid_x"].astype(int)] = kept["young_pa"]
             vmax = float(np.nanquantile(values, 0.98)) if np.isfinite(values).any() else 1.0
             draw_map(ax, values, info, "afmhot", PowerNorm(0.5, vmin=0, vmax=max(vmax, 1e-9), clip=True),
-                     f"modulus (Pa), {key[1]}", self.map_data["cells"])
+                     f"modulus (Pa), {pj.model_label(key[1])}", self.map_data["cells"])
         elif key[0] == "thickness" and not rows.empty:
             values = np.full(shape, np.nan)
             values[rows["grid_y"].astype(int), rows["grid_x"].astype(int)] = rows["sample_height_um"]
@@ -494,15 +525,15 @@ class CurvesTab(QWidget):
         for model, fit in result["fits"].items():
             color, style, width = MODEL_STYLES[model]
             if isinstance(fit, str):
-                lines.append(f"{model}: fit failed ({fit})")
+                lines.append(f"{pj.model_label(model)}: fit failed ({fit})")
                 continue
             k = fit["fit_end_index"]
             ax.plot(z[:k], fit["predicted_nn"][:k], color=color, ls=style, lw=width,
-                    label=f"{model}: {fit['young_pa']:.0f} Pa")
+                    label=f"{pj.model_label(model)}: {fit['young_pa']:.0f} Pa")
             if model == self.project.settings["evaluation"]["primary_model"]:
                 ax.axvline(fit["contact_height_um"], color=color, ls="--", alpha=0.6)
                 ax.plot(z, fit["baseline_nn"], color="tab:orange", lw=1, label="baseline")
-            lines.append(f"{model}: E = {fit['young_pa']:.1f} Pa – {self.verdict(fit)}; R² = {fit['r2_contact']:.2f}, "
+            lines.append(f"{pj.model_label(model)}: E = {fit['young_pa']:.1f} Pa – {self.verdict(fit)}; R² = {fit['r2_contact']:.2f}, "
                          f"RMSE/noise = {fit['rmse_over_noise']:.2f}, indentation = {fit['fit_depth_um']:.2f} µm, "
                          f"h = {fit['sample_height_um']:.2f} µm, χ = {fit['chi_max']:.2f}, "
                          f"{self.depth_ratio(fit)}flags: {fit['flags'] or '-'}")
@@ -548,6 +579,9 @@ class CurvesTab(QWidget):
         labels = self.map_data["labels"]
         if labels is not None and labels[y, x] == 0:
             notes.append("OUTSIDE ALL CELLS: this pixel is not evaluated; values are shown for inspection only.")
+        elif labels is not None and self.map_data["cells"].get(int(labels[y, x]), {}).get("exclude"):
+            notes.append("EXCLUDED OBJECT: this pixel is not evaluated (drawn only to keep it out of the "
+                         "background); values are shown for inspection only.")
         if self.map_data.get("substrate_warning"):
             notes.append("SUBSTRATE: " + self.map_data["substrate_warning"] + ".")
         plane = self.map_data["plane"]
