@@ -36,9 +36,10 @@ PROJECT_DIR = "afm_project"
 SETTINGS_FILE = "project.json"
 MAPS_FILE = "maps.csv"
 SCHEMA_VERSION = 1
-CODE_VERSION = "0.3.0"
-CODE_VERSION_NOTE = ("pre-release for testing, 2026-12-03: excluded objects and snapping to the map border in "
-                     "Annotate, report after processing, settings layout for narrow windows; fitting unchanged")
+CODE_VERSION = "0.4.0"
+CODE_VERSION_NOTE = ("pre-release for testing, 2026-12-03: cell tables per region (whole cell, evaluable, nucleus, "
+                     "cytoplasm), nucleus zone estimate can be switched off, mean indentation and R², export report "
+                     "to a chosen folder, settings saved when processing; fitting unchanged")
 HERTZ_MODELS = ("Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
@@ -56,9 +57,12 @@ def model_label(model: str) -> str:
 DEPTH_RATIO_WARN = 0.10
 # Calibrated / nominal spring constant outside this range suggests a wrong tip record.
 SPRING_RATIO_RANGE = (0.5, 2.0)
-AREAS = ("evaluable", "nucleus", "whole_cell")
+AREAS = ("evaluable", "whole_cell")
+# Regions summarised per cell (order of the rows in cells.csv); cytoplasm = evaluable region minus nucleus zone.
+REGIONS = ("whole_cell", "evaluable", "nucleus", "cytoplasm")
 # Older names of settings values, translated when projects or presets are loaded.
-RENAMED_AREAS = {"thick_zone": "evaluable"}
+# nucleus and cytoplasm were areas up to 0.3.0; they are now regions listed in the cell tables.
+RENAMED_AREAS = {"thick_zone": "evaluable", "nucleus": "evaluable", "cytoplasm": "evaluable"}
 
 DEFAULT_SETTINGS = {
     "schema_version": SCHEMA_VERSION,
@@ -78,6 +82,7 @@ DEFAULT_SETTINGS = {
     },
     "evaluation": {
         "area": "evaluable",
+        "nucleus_zone": True,
         "nucleus_diameter_um": 12.0,
         "primary_model": "Hertz_BEC",
         "rmse_noise_max": 3.0,
@@ -205,6 +210,7 @@ class Project:
             raise ValueError(f"Project was written by a newer version (schema {settings['schema_version']})")
         merged = _merge_defaults(settings)
         merged["evaluation"]["area"] = RENAMED_AREAS.get(merged["evaluation"]["area"], merged["evaluation"]["area"])
+        merged["evaluation"].pop("subregions_from", None)  # short-lived separate setting, now given by the area
         return cls(root, merged)
 
     def save(self):
@@ -599,8 +605,9 @@ def main(argv=None):
             print(f"Results: {run}")
             return
         summary = pipeline.cell_summary(project)
-        columns = ["condition", "map", "cell_id", "model", "pixels", "modulus_median_pa", "modulus_mean_pa",
-                   "modulus_sd_pa", "indentation_median_um", "setpoint_nn", "evaluated"]
+        summary = summary.loc[summary["primary"]]
+        columns = ["condition", "map", "cell_id", "region", "model", "modulus_median_pa", "modulus_mean_pa",
+                   "indentation_median_um", "indentation_mean_um", "r2_median", "pixels", "evaluated"]
         with pd.option_context("display.width", 200, "display.max_columns", 20, "display.max_colwidth", 45):
             print(summary[columns].round(2).to_string(index=False))
         return

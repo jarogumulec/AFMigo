@@ -6,6 +6,23 @@ Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
 new functions. The version is set in `pyproject.toml` and `project.py`
 (`CODE_VERSION`); `build_release.py` refuses to build if they differ.
 
+## 0.4.0 – 2026-12-03 (pre-release, testing)
+
+Fitting of curves unchanged; cell values of the chosen area unchanged.
+
+- Cell tables (`cells.csv`, XLSX, report, Run tab) list every cell for four regions: whole cell, evaluable region,
+  nucleus and cytoplasm; column `region`, column `primary` marks the area chosen in Settings. Area is evaluable
+  region (default) or whole cell; it is used for box plots and split into nucleus and cytoplasm (area = nucleus +
+  cytoplasm). Projects with area nucleus open with evaluable region (issue #7).
+- Nucleus zone estimate can be switched off (e.g. tissue, homogeneous samples); then only whole cell and
+  evaluable region. On by default.
+- Cell table columns: identifiers, modulus median and mean, indentation median and mean (new), R² median (new),
+  then counts and conditions. Column `area` replaced by `region` and `primary`.
+- Run / Report: Export report to… copies the report to a chosen folder and name.
+- Manual: approach or retract.
+- Process annotated maps saves the Settings form first; unsaved changes were ignored before.
+- Report: a locked file (cells.xlsx open in Excel) is reported at the start with a clear message.
+
 ## 0.3.0 – 2026-12-03 (pre-release, testing)
 
 Fitting of curves unchanged from 0.2.0; results change only where objects are drawn as excluded.

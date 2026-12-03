@@ -175,6 +175,8 @@ class SettingsTests(unittest.TestCase):
                  "evaluation": {"area": "thick_zone"}}))
             project = pj.Project.open(tmp)
             self.assertEqual(project.settings["evaluation"]["area"], "evaluable")  # renamed value
+            for old in ("nucleus", "cytoplasm"):  # areas up to 0.3.0
+                self.assertEqual(pj.RENAMED_AREAS[old], "evaluable")
             self.assertEqual(project.settings["evaluation"]["nucleus_diameter_um"], 12.0)
             self.assertEqual(project.settings["fit"]["segment"], "retract")
             self.assertEqual(project.settings["fit"]["baseline_degree"], 2)

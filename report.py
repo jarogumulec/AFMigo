@@ -113,7 +113,7 @@ def _map_figure(job):
 
 
 def _boxplot(summary, order, colors, model):
-    data = summary.loc[(summary["model"] == model) & summary["evaluated"]]
+    data = summary.loc[(summary["model"] == model) & summary["evaluated"] & summary["primary"]]
     fig, ax = plt.subplots(figsize=(1.6 + 1.3 * len(order), 4.2), constrained_layout=True)
     values = [data.loc[data["condition"] == c, "modulus_median_pa"].to_numpy() for c in order]
     box = ax.boxplot(values, positions=range(len(order)), widths=0.55, showfliers=False, patch_artist=True)
@@ -126,8 +126,21 @@ def _boxplot(summary, order, colors, model):
     ax.set_xticks(range(len(order)), order)
     ax.set_yscale("log")
     ax.set_ylabel("Cell median modulus (Pa)")
-    ax.set_title(model)
+    ax.set_title(f"{pj.model_label(model)}, {data['region'].iloc[0] if len(data) else ''}")
     return _png(fig)
+
+
+def check_writable(out: Path, names=None):
+    """Refuse early (before minutes of plotting) if a report file is locked, e.g. cells.xlsx open in Excel."""
+    for name in names or REPORT_FILES:
+        path = Path(out) / name
+        if path.exists():
+            try:
+                with open(path, "r+b"):
+                    pass
+            except PermissionError:
+                raise PermissionError(f"{path.name} is open in another program (e.g. Excel); close it and write the "
+                                      f"report again ({path.parent})") from None
 
 
 def export(project: pj.Project, jobs=None, progress=None) -> Path:
@@ -139,8 +152,9 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
     fit, evaluation = project.settings["fit"], project.settings["evaluation"]
     out = project.report_dir / project.fit_hash()
     out.mkdir(parents=True, exist_ok=True)
+    check_writable(out)
     pixel_columns = ["condition", "map", "cell_id", "pixel", "grid_x", "grid_y", "x_um", "y_um", "model",
-                     "young_pa", "exclusion", "evaluable", "nucleus", "sample_height_um", "fit_depth_um",
+                     "young_pa", "exclusion", "evaluable", "nucleus", "cytoplasm", "sample_height_um", "fit_depth_um",
                      "indentation_ratio", "deep_indentation",
                      "contact_height_um", "rmse_over_noise", "r2_contact", "flags", "error"]
     data[pixel_columns].to_csv(out / "pixels.csv", index=False)
@@ -173,14 +187,12 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
             if progress:
                 progress(done, len(jobs_list), name)
 
-    condition_table = summary.loc[summary["evaluated"]].groupby(["model", "condition"]).agg(
+    condition_table = summary.loc[summary["evaluated"]].groupby(["model", "region", "condition"]).agg(
         cells=("modulus_median_pa", "size"), median_of_cell_medians_pa=("modulus_median_pa", "median"),
         q1_pa=("modulus_median_pa", lambda v: v.quantile(0.25)),
         q3_pa=("modulus_median_pa", lambda v: v.quantile(0.75))).round(1).reset_index()
-    cell_columns = ["condition", "map", "cell_id", "model", "pixels", "pixels_total", "excluded_nonsense",
-                    "excluded_bad_fit", "excluded_manual", "modulus_median_pa", "modulus_mean_pa",
-                    "modulus_sd_pa", "indentation_median_um", "height_median_um", "indentation_ratio_median",
-                    "deep_indentation_share", "setpoint_nn", "step_um", "tip", "radius_um", "evaluated"]
+    condition_table["region"] = pd.Categorical(condition_table["region"], categories=pj.REGIONS, ordered=True)
+    condition_table = condition_table.sort_values(["model", "region", "condition"])
     unannotated = [f for f in project.settings["maps"] if not (project.roi_dir / f"{Path(f).stem}.json").exists()]
 
     def table(frame):
@@ -197,8 +209,11 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
         f"results {project.fit_hash()}, maps fitted by "
         f"{html.escape(', '.join(f'{v} ({n})' for v, n in pd.Series(pipeline.fitted_versions(project)).value_counts().items()) or '-')}. "
         f"Unit of a box-plot point: cell (median of its kept pixels). "
-        f"Exclusions are decided on {primary} and apply to all models. Area: {evaluation['area']}; "
-        f"cells with fewer than {evaluation['min_cell_pixels']} pixels are not evaluated.</p>",
+        f"Exclusions are decided on {primary} and apply to all models. Regions per cell: "
+        f"{', '.join(pipeline.regions(evaluation))}; nucleus and cytoplasm split the "
+        f"area ({evaluation['area']}). "
+        f"Box plots use the area {evaluation['area']}; "
+        f"cells with fewer than {evaluation['min_cell_pixels']} pixels in a region are not evaluated.</p>",
         "<h2>Settings</h2><table class='t'><tr><th colspan=2>fit</th></tr>" + kv(fit)
         + "<tr><th colspan=2>evaluation</th></tr>" + kv(evaluation) + "</table>",
         "<h2>Tips and maps</h2>" + table(tips[["file", "acquired", "tip", "radius_um", "spring_n_m",
@@ -209,7 +224,7 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
         (f"<p>Not annotated ({len(unannotated)}): {html.escape(', '.join(unannotated))}</p>" if unannotated else ""),
         "<h2>Cells by condition</h2>" + "".join(f"<img src='data:image/png;base64,{b}'>" for b in boxplots),
         table(condition_table),
-        "<h2>Cells</h2>" + table(summary[cell_columns]),
+        "<h2>Cells</h2>" + table(summary[pipeline.CELL_COLUMNS]),
         "<h2>Maps</h2>" + "".join(f"<img src='data:image/png;base64,{figures[n]}'>" for n in figures),
     ]
     style = ("body{font-family:sans-serif;max-width:1400px;margin:auto;font-size:13px}"
@@ -219,3 +234,25 @@ def export(project: pj.Project, jobs=None, progress=None) -> Path:
                                      f"</title><style>{style}</style></head><body>{''.join(body)}</body></html>",
                                      encoding="utf-8")
     return out
+
+
+REPORT_FILES = ("report.html", "cells.csv", "cells.xlsx", "pixels.csv")
+
+
+def copy_report(out: Path, target: Path) -> list[Path]:
+    """Copy a written report to ``target`` (any folder and name): name.html, name_cells.csv,
+    name_cells.xlsx, name_pixels.csv. The report folder in afm_project stays unchanged."""
+    import shutil
+
+    out, target = Path(out), Path(target)
+    stem = target.stem if target.suffix.lower() == ".html" else target.name
+    written = []
+    for name in REPORT_FILES:
+        source = out / name
+        if not source.exists():
+            raise FileNotFoundError(f"{name} missing in {out}; write the report first")
+        destination = target.parent / (f"{stem}.html" if name == "report.html" else f"{stem}_{name}")
+        check_writable(destination.parent, [destination.name])
+        shutil.copy2(source, destination)
+        written.append(destination)
+    return written

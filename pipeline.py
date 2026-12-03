@@ -161,6 +161,14 @@ def run_messages(run: Path) -> list[str]:
             + [f"WARNING {name}: {text}" for name, text in sorted(state.get("map_warnings", {}).items())])
 
 
+# Leading columns of the cell table: identifiers, then modulus and indentation (median and mean) and R².
+CELL_COLUMNS = ["condition", "map", "cell_id", "region", "model", "modulus_median_pa", "modulus_mean_pa",
+                "indentation_median_um", "indentation_mean_um", "r2_median", "modulus_sd_pa", "pixels",
+                "pixels_total", "excluded_nonsense", "excluded_bad_fit", "excluded_manual", "height_median_um",
+                "indentation_ratio_median", "deep_indentation_share", "setpoint_nn", "step_um", "tip", "radius_um",
+                "primary", "evaluated"]
+
+
 def load(project: pj.Project) -> pd.DataFrame:
     """All fitted pixels of the current run with exclusion categories and zone.
 
@@ -207,34 +215,49 @@ def load(project: pj.Project) -> pd.DataFrame:
         data["indentation_ratio"] = data["fit_depth_um"] / data["sample_height_um"].where(data["sample_height_um"] > 0)
     data["deep_indentation"] = data["indentation_ratio"].gt(pj.DEPTH_RATIO_WARN)
     data["primary_model"] = primary
-    zones = [nucleus_zone(project, file, evaluation["nucleus_diameter_um"]) for file in data["map"].unique()]
+    zones = ([nucleus_zone(project, file, evaluation["nucleus_diameter_um"]) for file in data["map"].unique()]
+             if evaluation.get("nucleus_zone", True) else [])
     zones = pd.concat(zones, ignore_index=True) if zones else pd.DataFrame(
         columns=["map", "grid_x", "grid_y", "cell_id", "nucleus", "nucleus_x_um", "nucleus_y_um"])
     data = data.merge(zones, on=["map", "grid_x", "grid_y", "cell_id"], how="left", validate="many_to_one")
-    data["nucleus"] = data["nucleus"].fillna(False).astype(bool)
+    data["nucleus_zone"] = data["nucleus"].fillna(False).astype(bool)
+    # Nucleus and cytoplasm split the area: the evaluable region (finite-thickness correction holds;
+    # evaluable = nucleus + cytoplasm) or the whole cell.
+    base = data["evaluable"] if evaluation["area"] == "evaluable" else True
+    data["nucleus"] = data["nucleus_zone"] & base
+    data["cytoplasm"] = ~data["nucleus_zone"] & base & bool(evaluation.get("nucleus_zone", True))
     return data
 
 
-def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Per cell and model: modulus mean, median, SD and pixel count, indentation, setpoint, height.
+def regions(evaluation: dict) -> list[str]:
+    """Regions summarised per cell; nucleus and cytoplasm only with the nucleus zone switched on."""
+    return [r for r in pj.REGIONS if evaluation.get("nucleus_zone", True) or r not in ("nucleus", "cytoplasm")]
 
-    Uses kept pixels in the evaluated area (whole cell, evaluable region or nucleus zone); cells
-    with fewer than ``min_cell_pixels`` pixels are reported with ``evaluated`` = False.
+
+def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per cell, region and model: modulus and indentation median and mean, R², pixel counts, setpoint, height.
+
+    Regions: whole cell, evaluable region, nucleus zone and cytoplasm (evaluable region minus
+    nucleus zone); ``primary`` marks the area chosen in the settings. Uses kept pixels; cells
+    with fewer than ``min_cell_pixels`` pixels in a region are reported with ``evaluated`` = False.
     """
     data = load(project) if data is None else data
     evaluation = project.settings["evaluation"]
-    selected = data.loc[data["exclusion"].eq("")]
-    if evaluation["area"] in ("evaluable", "nucleus"):
-        selected = selected.loc[selected[evaluation["area"]]]
+    kept = data.loc[data["exclusion"].eq("")]
     maps = project.maps().set_index("file")
     tips = project.tip_assignment().set_index("file")
-    summary = selected.groupby(["condition", "map", "cell_id", "model"], as_index=False).agg(
-        modulus_mean_pa=("young_pa", "mean"), modulus_median_pa=("young_pa", "median"),
-        modulus_sd_pa=("young_pa", "std"), pixels=("young_pa", "size"),
-        indentation_median_um=("fit_depth_um", "median"), height_median_um=("sample_height_um", "median"),
-        indentation_ratio_median=("indentation_ratio", "median"),
-        deep_indentation_share=("deep_indentation", "mean"),
-        contact_rmse_noise_median=("rmse_over_noise", "median"))
+    frames = []
+    for region in regions(evaluation):
+        selected = kept if region == "whole_cell" else kept.loc[kept[region]]
+        frames.append(selected.groupby(["condition", "map", "cell_id", "model"], as_index=False).agg(
+            modulus_median_pa=("young_pa", "median"), modulus_mean_pa=("young_pa", "mean"),
+            indentation_median_um=("fit_depth_um", "median"), indentation_mean_um=("fit_depth_um", "mean"),
+            r2_median=("r2_contact", "median"), modulus_sd_pa=("young_pa", "std"), pixels=("young_pa", "size"),
+            height_median_um=("sample_height_um", "median"),
+            indentation_ratio_median=("indentation_ratio", "median"),
+            deep_indentation_share=("deep_indentation", "mean"),
+            contact_rmse_noise_median=("rmse_over_noise", "median")).assign(region=region))
+    summary = pd.concat(frames, ignore_index=True)
     totals = data.loc[data["model"] == data["primary_model"]].groupby(["map", "cell_id"]).agg(
         pixels_total=("pixel", "size"),
         excluded_nonsense=("exclusion", lambda e: int((e == "nonsense").sum())),
@@ -247,11 +270,15 @@ def cell_summary(project: pj.Project, data: pd.DataFrame | None = None) -> pd.Da
                                                      == "approach" else "speed_retract_um_s"])
     summary["tip"] = summary["map"].map(tips["tip"])
     summary["radius_um"] = summary["map"].map(tips["radius_um"])
-    summary["area"] = evaluation["area"]
+    summary["primary"] = summary["region"].eq(evaluation["area"])
     summary["segment"] = project.settings["fit"]["segment"]
     summary["evaluated"] = summary["pixels"] >= evaluation["min_cell_pixels"]
     summary["control"] = summary["condition"].eq(project.settings["control"])
-    return summary
+    summary["region"] = pd.Categorical(summary["region"], categories=pj.REGIONS, ordered=True)
+    summary = summary.sort_values(["condition", "map", "cell_id", "region", "model"]).reset_index(drop=True)
+    summary["region"] = summary["region"].astype(str)
+    first = [c for c in CELL_COLUMNS if c in summary.columns]
+    return summary[first + [c for c in summary.columns if c not in first]]
 
 
 def _cell_median(values, labels, cell_id):

@@ -82,6 +82,13 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(settings.primary.currentText(), "Hertz BEC Garcia")
             form = settings.form()
             self.assertEqual((form["fit"]["loss"], form["evaluation"]["primary_model"]), ("linear", "Hertz_BEC"))
+            self.assertEqual(settings.area.count(), 2)
+            self.assertEqual(settings.area.currentData(), "evaluable")
+            self.assertTrue(settings.nucleus_on.isChecked())
+            self.assertTrue(settings.unsaved())  # Process saves the form first
+            self.assertTrue(settings.save())
+            self.assertFalse(settings.unsaved())
+            self.assertEqual(pj.Project.open(tmp).settings["fit"]["loss"], "linear")
             self.assertTrue(window.annotate.snap.isChecked())
             self.assertTrue(window.run.write_report.isChecked())
             window.close()

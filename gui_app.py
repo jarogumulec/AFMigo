@@ -230,10 +230,11 @@ class SettingsTab(QWidget):
         self.window_before = QDoubleSpinBox(decimals=2, minimum=0.1, maximum=5, singleStep=0.1)
         self.window_after = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=5, singleStep=0.1)
         self.area = QComboBox()
-        for value, label in (("evaluable", "evaluable region (h ≥ h_min)"), ("nucleus", "nucleus zone"),
-                             ("whole_cell", "whole cell")):
+        for value, label in (("evaluable", "evaluable region (h ≥ h_min)"), ("whole_cell", "whole cell")):
             self.area.addItem(label, value)
         self.nucleus = QDoubleSpinBox(decimals=1, minimum=2, maximum=40, singleStep=1)
+        self.nucleus_on = QCheckBox("Nucleus zone estimate")
+        self.nucleus_on.toggled.connect(self.nucleus.setEnabled)
         self.primary = QComboBox()
         for model in pj.MODELS:
             self.primary.addItem(pj.model_label(model), model)
@@ -284,6 +285,7 @@ class SettingsTab(QWidget):
         depth_row.addWidget(self.depth)
         depth_row.addWidget(self.hmin_label, stretch=1)
         eform.addRow("Evaluable region: typical indentation δ_ref (µm)", depth_row)
+        eform.addRow(self.nucleus_on)
         eform.addRow("Nucleus zone diameter (µm)", self.nucleus)
         for combo in (self.preset, self.area, self.primary):
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -334,6 +336,8 @@ class SettingsTab(QWidget):
         self.area.setCurrentIndex(max(self.area.findData(pj.RENAMED_AREAS.get(evaluation["area"],
                                                                              evaluation["area"])), 0))
         self.nucleus.setValue(evaluation.get("nucleus_diameter_um", 12.0))
+        self.nucleus_on.setChecked(evaluation.get("nucleus_zone", True))
+        self.nucleus.setEnabled(self.nucleus_on.isChecked())
         self.primary.setCurrentIndex(max(self.primary.findData(evaluation["primary_model"]), 0))
         self.rmse.setValue(evaluation["rmse_noise_max"])
         self.min_pixels.setValue(evaluation["min_cell_pixels"])
@@ -364,7 +368,8 @@ class SettingsTab(QWidget):
                    contact_method=self.contact.currentText(), baseline_degree=int(self.degree.currentText()),
                    loss=self.loss.currentData(),
                    contact_window_um=[self.window_before.value(), self.window_after.value()])
-        evaluation.update(area=self.area.currentData(), nucleus_diameter_um=self.nucleus.value(),
+        evaluation.update(area=self.area.currentData(), nucleus_zone=self.nucleus_on.isChecked(),
+                          nucleus_diameter_um=self.nucleus.value(),
                           primary_model=self.primary.currentData(),
                           rmse_noise_max=self.rmse.value(), min_cell_pixels=self.min_pixels.value(),
                           reference_depth_um=self.depth.value())
@@ -384,7 +389,7 @@ class SettingsTab(QWidget):
         if name in presets:
             self.fill({"fit": {**self.project.settings["fit"], **presets[name]["fit"]},
                        "evaluation": {**self.project.settings["evaluation"], **presets[name]["evaluation"]}})
-            self.hash_label.setText(f"Loaded preset {name!r} into the form; press Save settings to use it.")
+            self.hash_label.setText(f"Loaded preset {name!r} into the form; used when processing or after Save settings.")
 
     def save_preset(self):
         name, ok = QInputDialog.getText(self, "Save preset", "Preset name:")
@@ -416,10 +421,15 @@ class SettingsTab(QWidget):
             QMessageBox.warning(self, "Copy settings", str(exc))
             return
         self.fill({"fit": other.settings["fit"], "evaluation": other.settings["evaluation"]})
-        self.hash_label.setText(f"Copied settings of {other.root.parent.name} into the form; press Save settings "
-                                f"to use them.")
+        self.hash_label.setText(f"Copied settings of {other.root.parent.name} into the form; used when processing "
+                                f"or after Save settings.")
 
-    def save(self):
+    def unsaved(self) -> bool:
+        """The form differs from the settings stored in the project."""
+        form = self.form()
+        return any(form[part] != self.project.settings[part] for part in ("fit", "evaluation"))
+
+    def save(self) -> bool:
         backup = {"fit": dict(self.project.settings["fit"]), "evaluation": dict(self.project.settings["evaluation"])}
         pj.apply_preset(self.project, self.form())
         try:
@@ -427,11 +437,12 @@ class SettingsTab(QWidget):
         except ValueError as exc:
             pj.apply_preset(self.project, backup)
             QMessageBox.warning(self, "Settings", str(exc))
-            return
+            return False
         self.update_hash()
         for warning in pj.settings_warnings(self.project.settings):
             QMessageBox.information(self, "Settings", warning)
         self.on_change()
+        return True
 
 
 # --- run and report --------------------------------------------------------------------------
@@ -446,6 +457,8 @@ class RunTab(QWidget):
         self.write_report.setChecked(True)
         self.open_button = QPushButton("Open report")
         self.open_button.setEnabled(False)
+        self.export_button = QPushButton("Export report to…")
+        self.export_button.setEnabled(False)
         self.progress = QProgressBar()
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -458,7 +471,7 @@ class RunTab(QWidget):
         self.summary_model = PandasModel()
         self.summary.setModel(self.summary_model)
         buttons = QHBoxLayout()
-        for widget in (self.process_button, self.force, self.write_report, self.open_button):
+        for widget in (self.process_button, self.force, self.write_report, self.open_button, self.export_button):
             buttons.addWidget(widget)
         buttons.addStretch()
         layout = QVBoxLayout(self)
@@ -466,10 +479,11 @@ class RunTab(QWidget):
         layout.addWidget(self.progress)
         layout.addWidget(self.log, stretch=1)
         layout.addWidget(self.version_note)
-        layout.addWidget(QLabel("Cells (primary model, kept pixels in the evaluated area):"))
+        layout.addWidget(QLabel("Cells (primary model, kept pixels per region):"))
         layout.addWidget(self.summary, stretch=3)
         self.process_button.clicked.connect(self.process)
         self.open_button.clicked.connect(self.open_report)
+        self.export_button.clicked.connect(self.export_report)
         self.report_path = None
 
     def busy(self, state):
@@ -482,6 +496,11 @@ class RunTab(QWidget):
         self.log.appendPlainText(f"[{done}/{total}] {name}")
 
     def process(self):
+        settings = self.window.settings
+        if settings.unsaved():  # the form is what the user sees; process with it
+            if not settings.save():
+                return
+            self.log.appendPlainText("Settings from the Settings tab saved to the project.")
         project = self.window.project
         pending, unannotated = pipeline.pending_maps(project)
         if unannotated:
@@ -527,6 +546,7 @@ class RunTab(QWidget):
             self.busy(False)
             self.report_path = out / "report.html"
             self.open_button.setEnabled(True)
+            self.export_button.setEnabled(True)
             self.log.appendPlainText(f"Report: {self.report_path}")
 
         def failed(message):
@@ -536,6 +556,21 @@ class RunTab(QWidget):
 
         run_in_background(report.export, self.window.project, on_done=done, on_error=failed,
                           on_progress=self.on_progress)
+
+    def export_report(self):
+        """Copy the written report (HTML, CSV, XLSX) to a chosen folder under a chosen name."""
+        if not (self.report_path and self.report_path.exists()):
+            return
+        suggested = Path.home() / f"{self.window.project.root.parent.name}_report.html"
+        target, _ = QFileDialog.getSaveFileName(self, "Export report to", str(suggested), "HTML report (*.html)")
+        if not target:
+            return
+        try:
+            written = report.copy_report(self.report_path.parent, Path(target))
+        except OSError as exc:
+            QMessageBox.critical(self, "Export report", str(exc))
+            return
+        self.log.appendPlainText("Exported: " + ", ".join(str(p) for p in written))
 
     def open_report(self):
         if self.report_path and self.report_path.exists():
@@ -561,9 +596,10 @@ class RunTab(QWidget):
             return
         summary = pipeline.cell_summary(project, results)
         summary = summary.loc[summary["model"] == results["primary_model"].iloc[0]]
-        columns = ["condition", "map", "cell_id", "pixels", "pixels_total", "excluded_nonsense", "excluded_bad_fit",
-                   "excluded_manual", "modulus_median_pa", "modulus_mean_pa", "modulus_sd_pa",
-                   "indentation_median_um", "height_median_um", "setpoint_nn", "evaluated"]
+        columns = ["condition", "map", "cell_id", "region", "modulus_median_pa", "modulus_mean_pa",
+                   "indentation_median_um", "indentation_mean_um", "r2_median", "modulus_sd_pa", "pixels",
+                   "pixels_total", "excluded_nonsense", "excluded_bad_fit", "excluded_manual", "height_median_um",
+                   "setpoint_nn", "evaluated"]
         self.summary_model.set_frame(summary[columns])
         self.summary.resizeColumnsToContents()
 

@@ -167,7 +167,8 @@ only excluded objects is not processed.</p>
   are not implemented, Hertz replaces Sneddon (difference &lt; 1 % for R = 5 µm and 0.5 µm indentation) and the
   bottom-effect correction is Garcia, not Dimitriadis (factor up to 6 % higher at χ = 0.4).</td></tr>
 </table>
-<p><b>Load into form</b> fills the form (nothing is saved); <b>Save settings to project</b> applies it.
+<p><b>Load into form</b> fills the form (nothing is saved); <b>Save settings to project</b> applies it;
+<b>Process annotated maps</b> saves the form automatically.
 <b>Save form as preset…</b> stores the form under a new name on this computer, <b>Delete preset</b> removes a user
 preset (built-in presets cannot be deleted or overwritten). <b>Copy from another project…</b> loads the settings of
 another data folder into the form.</p>
@@ -194,11 +195,15 @@ another data folder into the form.</p>
 <h3>Evaluation settings (applied when loading; no refitting)</h3>
 <table>
 <tr><th>Setting</th><th>Meaning</th></tr>
-<tr><td>Area</td><td><i>evaluable region</i> (formerly <i>thick_zone</i>): only pixels with local thickness \(h \ge h_{min}\), where the bottom-effect correction is valid; <i>nucleus zone</i>: pixels within the nucleus-zone diameter around the nucleus centre (see <a href=\"#nucleus\">Nucleus zone</a>);
-  <i>whole_cell</i>: all pixels of the ROI</td></tr>
+<tr><td>Area</td><td><i>evaluable region</i> (formerly <i>thick_zone</i>): only pixels with local thickness \(h \ge h_{min}\), where the bottom-effect correction is valid (default); <i>whole_cell</i>: all pixels of the ROI. The area is used
+  for the box plots and the condition table and, with the nucleus zone estimate on, is split into nucleus and
+  cytoplasm (area = nucleus + cytoplasm; see <a href=\"#nucleus\">Nucleus zone</a>). The cell tables list all
+  regions; the evaluable region is always computed, so δ<sub>ref</sub> applies with both choices.</td></tr>
 <tr><td>Primary model</td><td>model whose fit quality decides the automatic exclusions (applied to all models) and
   whose thickness defines the zone</td></tr>
 <tr><td>Max RMSE / noise</td><td>limit of the fit residual relative to baseline noise for a good fit (default 3)</td></tr>
+<tr><td>Nucleus zone estimate</td><td>on (default): the nucleus position is estimated from the height; nucleus
+  and cytoplasm are evaluated. Off (e.g. tissue, homogeneous samples): only whole cell and evaluable region</td></tr>
 <tr><td>Nucleus zone diameter</td><td>diameter of the nucleus zone in µm (default 12)</td></tr>
 <tr><td>Min pixels per cell</td><td>cells with fewer kept pixels are reported as not evaluated</td></tr>
 <tr><td>Evaluable region: typical indentation δ<sub>ref</sub></td><td>see <a href="#zone">Evaluable region</a>. \(\delta_{ref}\) in \(h_{min} = \sqrt{R\,\delta_{ref}}/\chi_{max}\) with
@@ -232,6 +237,11 @@ was left to process. The report is created in <code>report/&lt;hash&gt;/</code>:
 (sheets cells, maps, tips, settings), <code>pixels.csv</code> and <code>report.html</code> (settings, tips, maps,
 box plots of cell medians with individual points per model, condition table, cell table, height and modulus map of
 every map with ROI, evaluable region, nucleus zone and exclusions).</p>
+<p>A report file open in another program (cells.xlsx in Excel) stops the report at the start with a message; close
+it and process again.</p>
+<p><b>Export report to…</b> copies the written report to a chosen folder and name: <code>name.html</code>,
+<code>name_cells.csv</code>, <code>name_cells.xlsx</code>, <code>name_pixels.csv</code>. The report in
+<code>report/&lt;hash&gt;/</code> stays.</p>
 <figure><img src="manual_images/05_run_export_screen.png" alt="Run / Report: processing log and cell table." style="max-width:100%;border:1px solid #ccc"><figcaption><i>Run / Report: processing log and cell table.</i></figcaption></figure>
 
 
@@ -392,25 +402,32 @@ soft pixels with a small force rise even when the fit is good. R² is therefore 
 </table>
 <p>Maps with fewer than 25 % acquired positions are dropped.</p>
 <h3>Cell values</h3>
-<p>Per cell and model, from kept pixels in the chosen area: mean, median and SD of E, number of pixels, median
-indentation, median thickness, setpoint and speed of the map. The unit of a box-plot point is the cell; pixels are not
+<p>Per cell, region and model, from kept pixels: median, mean and SD of E, median and mean indentation, median R²,
+number of pixels, median thickness, setpoint and speed of the map. Regions: whole cell, evaluable region, nucleus and
+cytoplasm. Nucleus and cytoplasm split the area: the evaluable region (default; both keep the bottom-effect
+condition) or the whole cell; they are listed only with the nucleus zone estimate on. The unit of a box-plot point is the cell; pixels are not
 independent observations. Statistics across data sets (biological replicates) are done outside the GUI from
 <code>cells.csv</code>.</p>
 
 <h2 id="outputs">Output columns (cells.csv)</h2>
 <table>
 <tr><th>Column</th><th>Meaning</th></tr>
-<tr><td>condition, control, map, cell_id, model</td><td>identification</td></tr>
-<tr><td>modulus_mean_pa, modulus_median_pa, modulus_sd_pa</td><td>E of kept pixels in the area</td></tr>
-<tr><td>pixels, pixels_total</td><td>kept pixels in the area; all pixels of the cell</td></tr>
+<tr><td>condition, map, cell_id, region, model</td><td>identification; one row per cell, region (whole_cell,
+  evaluable, nucleus, cytoplasm) and model</td></tr>
+<tr><td>modulus_median_pa, modulus_mean_pa</td><td>E of kept pixels in the region</td></tr>
+<tr><td>indentation_median_um, indentation_mean_um</td><td>fitted indentation depth</td></tr>
+<tr><td>r2_median</td><td>median R² of the fit in contact</td></tr>
+<tr><td>modulus_sd_pa</td><td>SD of E</td></tr>
+<tr><td>pixels, pixels_total</td><td>kept pixels in the region; all pixels of the cell</td></tr>
 <tr><td>excluded_nonsense, excluded_bad_fit, excluded_manual</td><td>excluded pixels per category (whole cell)</td></tr>
-<tr><td>indentation_median_um, height_median_um</td><td>median fitted depth and local thickness</td></tr>
+<tr><td>height_median_um</td><td>median local thickness</td></tr>
 <tr><td>indentation_ratio_median, deep_indentation_share</td><td>median δ/h and the share of kept pixels with
   δ/h &gt; 10 % (information only)</td></tr>
 <tr><td>contact_rmse_noise_median</td><td>median fit quality</td></tr>
 <tr><td>setpoint_nn, speed_um_s, step_um, tip, radius_um</td><td>measurement conditions of the map (step = distance
   between indentation points)</td></tr>
-<tr><td>area, segment, evaluated</td><td>evaluation settings; evaluated = enough pixels</td></tr>
+<tr><td>primary, segment, evaluated, control</td><td>primary = region chosen as Area in Settings (used in box plots);
+  evaluated = enough pixels in the region</td></tr>
 </table>
 <p><code>pixels.csv</code> has one row per pixel and model with E, exclusion, zone, thickness, depth, δ/h
 (<code>indentation_ratio</code>, <code>deep_indentation</code>), contact height, RMSE/noise, R², flags and errors.</p>
@@ -425,6 +442,17 @@ independent observations. Statistics across data sets (biological replicates) ar
 <li>Thin cell margins (h ≈ 1 µm) cannot be measured with a 5 µm sphere; use the evaluable region or the nucleus zone.</li>
 <li>A good fit does not prove a correct contact; inspect curves in Curves.</li>
 </ul>
+<h3 id="approach-retract">Approach or retract</h3>
+<p>The modulus is evaluated on the approach by default. On the approach, the contact point is the undeformed surface,
+so the fitted indentation is the real deformation. On the retract, a viscoelastic cell does not recover as fast as
+the tip withdraws: the tip detaches before the surface is back at its original height, and the indentation measured
+from the retract contact is smaller than the real one. An indentation of 10 % of the thickness controlled on the
+retract therefore corresponds to a deeper indentation on the approach. The retract modulus of cells is higher than
+the approach modulus, about threefold in the literature; neither is more correct, the two differ by the viscous
+response (Sanchez et al. 2021, doi:10.1039/d1nr03894j). An elastic fit of either segment cannot separate viscosity;
+a viscoelastic model fitted to both segments (power law with Ting's method, as in Sanchez et al.) can, but is not
+implemented in AFMigo. Keep the speed equal between conditions. Check the indentation in the δ/h columns and set δ<sub>ref</sub>
+to the typical approach indentation.</p>
 
 <h2 id="refs">References</h2>
 <ul>

@@ -106,11 +106,49 @@ class PipelineTests(unittest.TestCase):
             distance = ((nucleus["x_um"] - nucleus["nucleus_x_um"]) ** 2
                         + (nucleus["y_um"] - nucleus["nucleus_y_um"]) ** 2) ** 0.5
             self.assertTrue((distance <= radius + 1e-9).all())
-        self.project.settings["evaluation"]["area"] = "nucleus"
-        nucleus_summary = pipeline.cell_summary(self.project, data)
+        summary = pipeline.cell_summary(self.project, data)
+        pixels = summary.groupby("region")["pixels"].sum()
+        self.assertLessEqual(pixels["nucleus"], pixels["whole_cell"])
+
+    def test_regions_per_cell_and_nucleus_off(self):
+        pipeline.process(self.project, jobs=1)
+        data = pipeline.load(self.project)
+        self.assertFalse((data["nucleus"] & data["cytoplasm"]).any())
+        self.assertTrue((data["evaluable"] == (data["nucleus"] | data["cytoplasm"])).all())
+        summary = pipeline.cell_summary(self.project, data)
+        self.assertEqual(list(summary.columns[:10]), pipeline.CELL_COLUMNS[:10])
+        self.assertEqual(set(summary["region"]), {"whole_cell", "evaluable", "nucleus", "cytoplasm"})
+        self.assertTrue((summary.loc[summary["primary"], "region"] == "evaluable").all())
+        kept = data.loc[data["exclusion"].eq("") & (data["model"] == "Hertz_BEC")]
+        for region in ("whole_cell", "evaluable", "nucleus", "cytoplasm"):
+            pixels = kept if region == "whole_cell" else kept.loc[kept[region]]
+            expected = pixels.groupby("cell_id")["fit_depth_um"].mean()
+            rows = summary.loc[(summary["region"] == region) & (summary["model"] == "Hertz_BEC")].set_index("cell_id")
+            self.assertTrue(((rows["indentation_mean_um"] - expected).abs() < 1e-12).all(), region)
+            self.assertTrue(((rows["pixels"] - pixels.groupby("cell_id").size()).abs() == 0).all(), region)
         self.project.settings["evaluation"]["area"] = "whole_cell"
-        whole = pipeline.cell_summary(self.project, data)
-        self.assertLessEqual(nucleus_summary["pixels"].sum(), whole["pixels"].sum())
+        whole = pipeline.load(self.project)
+        self.assertTrue((whole["nucleus"] == whole["nucleus_zone"]).all())
+        self.assertTrue((whole["cytoplasm"] == ~whole["nucleus_zone"]).all())
+        self.assertTrue(pipeline.cell_summary(self.project, whole).query("primary")["region"].eq("whole_cell").all())
+        self.project.settings["evaluation"]["area"] = "evaluable"
+        self.project.settings["evaluation"]["nucleus_zone"] = False
+        off = pipeline.cell_summary(self.project)
+        self.assertEqual(set(off["region"]), {"whole_cell", "evaluable"})
+        self.project.settings["evaluation"]["area"] = "cytoplasm"
+        with self.assertRaisesRegex(ValueError, "Area must be"):
+            self.project.validate()
+
+    def test_export_report_copy(self):
+        import report
+        pipeline.process(self.project, jobs=1)
+        out = report.export(self.project, jobs=1)
+        target = Path(self.tmp.name) / "exported"
+        target.mkdir()
+        written = report.copy_report(out, target / "PC3 run.html")
+        self.assertEqual(sorted(p.name for p in written),
+                         ["PC3 run.html", "PC3 run_cells.csv", "PC3 run_cells.xlsx", "PC3 run_pixels.csv"])
+        self.assertEqual((target / "PC3 run_cells.csv").read_bytes(), (out / "cells.csv").read_bytes())
 
     def test_excluded_objects_are_not_background_and_not_fitted(self):
         import fitting

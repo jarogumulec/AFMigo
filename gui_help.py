@@ -63,8 +63,9 @@ HELP = {
                       "Settings and presets"),
     "Copy from another project…": ("Copy from another project", "Loads the settings of another data folder into "
                                    "the form.", "Settings and presets"),
-    "Save settings to project": ("Save settings to project", "Applies the form. Fit settings define the results "
-                                 "folder (hash): changing them requires processing, old results stay.",
+    "Save settings to project": ("Save settings to project", "Applies the form. Process annotated maps saves "
+                                 "the form automatically. Fit settings define the results folder (hash): changing "
+                                 "them requires processing, old results stay.",
                                  "Settings and presets"),
     "Segment": ("Segment", "Branch fitted: approach (recommended) or retract (withdraw). The retract of living cells "
                 "is hysteretic and gave 2.4–3.2× higher moduli on test data.", "Settings › Fit settings"),
@@ -90,8 +91,10 @@ HELP = {
                                             "contact may lie (crossing, derivative). Not used by grid.",
                                             "Mathematics › Contact point"),
     "Area": ("Area", "evaluable region: pixels with local thickness h ≥ h_min (bottom-effect correction "
-             "valid; formerly called thick_zone). nucleus zone: pixels within the nucleus-zone diameter around the "
-             "highest point near the cell centre. whole cell: all pixels of the ROI.", "Settings › Evaluation settings"),
+             "valid; formerly called thick_zone; default). whole cell: all pixels of the ROI. Used for box plots and "
+             "the condition summary, and split into nucleus and cytoplasm (area = nucleus + cytoplasm) when the "
+             "nucleus zone estimate is on. The cell tables list all regions; the evaluable region is always "
+             "computed, so δ_ref applies with both choices.", "Settings › Evaluation settings"),
     "Primary model (decides exclusions)": ("Primary model", "Its fit quality decides automatic exclusions (applied to "
                                            "all models) and its thickness defines the zone.",
                                            "Mathematics › Exclusion categories"),
@@ -101,6 +104,13 @@ HELP = {
                                         "Mathematics › Noise and fit quality"),
     "Min pixels per cell": ("Min pixels per cell", "Cells with fewer kept pixels in the area are reported as not "
                             "evaluated.", "Mathematics › Cell values"),
+    "Nucleus zone estimate": ("Nucleus zone estimate", "On: the nucleus position is estimated from the height "
+                              "and the cell tables list the nucleus and the cytoplasm besides whole cell and "
+                              "evaluable region. Off (e.g. tissue, homogeneous samples): only whole cell and "
+                              "evaluable region.", "Settings › Nucleus zone"),
+    "Export report to…": ("Export report", "Copies the written report to a chosen folder and name: name.html, "
+                          "name_cells.csv, name_cells.xlsx, name_pixels.csv. The report in afm_project/report/ "
+                          "stays.", "Run / Report"),
     "Nucleus zone diameter (µm)": ("Nucleus zone diameter", "Diameter of the circle around the nucleus centre "
                                    "(default 12 µm), clipped to the cell. Centre = highest point of the smoothed local "
                                    "thickness within half of the equivalent cell radius of the ROI centroid, so a "
