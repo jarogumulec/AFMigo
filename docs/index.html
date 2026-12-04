@@ -3,8 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AFMigo – AFM Integrated Graph Outcomes</title>
-<meta name="description" content="AFMigo: desktop app for JPK AFM force maps of living cells. Young's modulus per pixel with finite-thickness correction, cell annotation, curve inspection, reports.">
+<title>AFMigo – AFM force map analysis of living cells (JPK, Young's modulus, bottom-effect correction)</title>
+<meta name="description" content="AFMigo: free open-source desktop app for AFM force map analysis of living cells (JPK NanoWizard force maps). Young's modulus per pixel with Hertz, DMT, JKR and bottom-effect (finite-thickness) correction, cell annotation, curve inspection, reports. Windows and macOS.">
+<link rel="canonical" href="https://jarogumulec.github.io/AFMigo/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AFMigo">
+<meta property="og:title" content="AFMigo – AFM force map analysis of living cells">
+<meta property="og:description" content="AFMigo: free open-source desktop app for AFM force map analysis of living cells (JPK NanoWizard force maps). Young's modulus per pixel with Hertz, DMT, JKR and bottom-effect (finite-thickness) correction, cell annotation, curve inspection, reports. Windows and macOS.">
+<meta property="og:url" content="https://jarogumulec.github.io/AFMigo/">
+<meta property="og:image" content="https://jarogumulec.github.io/AFMigo/screen.png">
+<meta property="og:image:alt" content="AFMigo: modulus map of a cell and the force curve of the selected pixel with fits of all models">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "AFMigo",
+  "alternateName": "AFM Integrated Graph Outcomes",
+  "description": "AFMigo: free open-source desktop app for AFM force map analysis of living cells (JPK NanoWizard force maps). Young's modulus per pixel with Hertz, DMT, JKR and bottom-effect (finite-thickness) correction, cell annotation, curve inspection, reports. Windows and macOS.",
+  "applicationCategory": "ScientificApplication",
+  "operatingSystem": "Windows 10, Windows 11, macOS 12 or newer",
+  "softwareVersion": "0.4.0",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "url": "https://jarogumulec.github.io/AFMigo/",
+  "downloadUrl": "https://github.com/jarogumulec/AFMigo/releases",
+  "codeRepository": "https://github.com/jarogumulec/AFMigo",
+  "programmingLanguage": "Python",
+  "screenshot": "https://jarogumulec.github.io/AFMigo/screen.png",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
+  "keywords": "atomic force microscopy, AFM, force map, force spectroscopy, nanoindentation, Young's modulus, cell stiffness, cell mechanics, mechanobiology, bottom-effect correction, Hertz model, JKR, DMT, JPK",
+  "author": {"@type": "Person", "name": "Jaromír Gumulec",
+             "affiliation": {"@type": "Organization", "name": "Department of Pathological Physiology, Faculty of Medicine, Masaryk University, Brno"}}
+}
+</script>
 <style>
 body { font-family: -apple-system, "Segoe UI", sans-serif; max-width: 980px; margin: 2em auto; padding: 0 1em;
        line-height: 1.5; color: #222; }
@@ -26,7 +57,8 @@ footer { margin-top: 3em; color: #666; font-size: 90%; }
 </head>
 <body>
 <h1>AFMigo</h1>
-<p class="tagline">AFM Integrated Graph Outcomes: your friend for AFM data analysis.</p>
+<p class="tagline">AFM Integrated Graph Outcomes: your friend for AFM data analysis. Atomic force microscopy force maps
+of living cells: Young's modulus per pixel with bottom-effect correction.</p>
 
 <p class="buttons">
   <a href="https://github.com/jarogumulec/AFMigo/releases">Download</a>
