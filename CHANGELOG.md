@@ -6,6 +6,17 @@ Versions follow semantic versioning (major.minor.patch): patch = fixes, minor =
 new functions. The version is set in `pyproject.toml` and `project.py`
 (`CODE_VERSION`); `build_release.py` refuses to build if they differ.
 
+## 0.4.1 – 2026-12-16 (pre-release, testing)
+
+Fitting of curves unchanged; results unchanged.
+
+- Results are loaded in the background; the status bar shows "Loading results …". Before, loading ran in the GUI
+  thread when a project was opened, after processing and after a change of settings. A map without a stored height
+  preview was read again from the raw file: for maps of hundreds of MB on a slow PC the window stopped responding for
+  minutes to tens of minutes, and a processed project seemed broken (issue #8). Projects processed by older versions
+  open at once; missing previews are computed once in the background and stored.
+- Processing stores the height preview of each map in `afm_project/cache/`. Cache files are written atomically.
+
 ## 0.4.0 – 2026-12-03 (pre-release, testing)
 
 Fitting of curves unchanged; cell values of the chosen area unchanged.

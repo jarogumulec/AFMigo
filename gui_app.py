@@ -616,6 +616,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} {pj.CODE_VERSION}")
         self.project = None
         self.results = None
+        self.results_request = 0  # only the latest background load of results is shown
         self.map_cache = {}
         self.current_file = None
         self.maps = QTableWidget(0, len(self.MAP_COLUMNS))
@@ -730,6 +731,7 @@ class MainWindow(QMainWindow):
 
     def set_project(self, project):
         self.project = project
+        self.results = None
         self.map_cache.clear()
         self.current_file = None
         self.setWindowTitle(f"{APP_NAME} {pj.CODE_VERSION} – {project.root.parent}")
@@ -745,10 +747,29 @@ class MainWindow(QMainWindow):
         self.settings.update_hmin()
 
     def results_changed(self):
-        try:
-            self.results = pipeline.load(self.project)
-        except (FileNotFoundError, ValueError):
-            self.results = None
+        """Load the results in the background: a map without cached preview is read from the raw file,
+        minutes for a large map on a slow PC (issue #8). Results of an older request are discarded."""
+        self.results_request += 1
+        request, project = self.results_request, self.project
+        self.status.showMessage("Loading results …")
+
+        def current():
+            return request == self.results_request and project is self.project
+
+        def done(results):
+            if current():
+                self.show_results(results)
+
+        def failed(message):
+            if current():
+                self.show_results(None)
+                QMessageBox.critical(self, APP_NAME, "Results could not be loaded: " + message.split("\n")[0])
+
+        run_in_background(load_results, project, on_done=done, on_error=failed)
+
+    def show_results(self, results):
+        self.results = results
+        self.status.clearMessage()
         self.fill_maps()
         self.run.refresh_summary()
         self.settings.update_hash()
@@ -892,6 +913,14 @@ class MainWindow(QMainWindow):
         self.map_cache.pop(file, None)  # labels and substrate plane depend on the ROI
         self.fill_maps()
         self.load_file(file)
+
+
+def load_results(project):
+    """Results of the current settings, or None when there are none yet."""
+    try:
+        return pipeline.load(project)
+    except (FileNotFoundError, ValueError):
+        return None
 
 
 def main():

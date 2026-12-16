@@ -38,6 +38,15 @@ class PipelineTests(unittest.TestCase):
     def test_process_resume_roi_change_and_settings_hash(self):
         run = pipeline.process(self.project, jobs=1)
         self.assertEqual(pipeline.pending_maps(self.project)[0], [])
+        # Processing stores the height preview: loading the results does not read the raw map again (issue #8).
+        cache = pipeline.preview_cache_path(self.project, MAP)
+        self.assertTrue(cache.exists())
+        with pipeline.np.load(cache) as stored:
+            stored_height, stored_acquired = stored["height"], stored["acquired"]
+        cache.unlink()
+        height, acquired = pipeline.cached_preview(self.project, MAP)
+        pipeline.np.testing.assert_array_equal(stored_height, height)
+        pipeline.np.testing.assert_array_equal(stored_acquired, acquired)
         state = json.loads((run / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(state["maps"][MAP]["radius_um"], 5.0)
         self.assertIn("code_version", state)

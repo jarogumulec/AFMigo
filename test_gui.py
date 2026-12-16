@@ -63,7 +63,8 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(len(roi["cells"]), 1)
             self.assertEqual(pipeline.pending_maps(window.project)[0], [MAP])
             pipeline.process(window.project, jobs=1)
-            window.results_changed()
+            window.results_changed()  # loads in the background (issue #8)
+            self.wait(lambda: window.results is not None)
             self.assertIsNotNone(window.results)
             self.wait(lambda: MAP in window.map_cache)
             pixel = window.map_cache[MAP]["index"][(8, 8)]

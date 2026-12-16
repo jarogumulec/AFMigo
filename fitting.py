@@ -704,13 +704,14 @@ def map_context(path, roi_dir, preview_data=None, group=None):
 
 
 def fit_map(path, roi_dir, radius_um=RADIUS_UM, models=MODELS, segment="approach", condition_name="",
-            **fit_options):
+            context=None, **fit_options):
     """Fit all annotated pixels of one map; returns {model: list of row dicts}.
 
     ``condition_name`` is stored in each row (the project supplies it).
+    ``context`` is the result of ``map_context`` when the caller has it already.
     ``fit_options`` are passed to ``fit_curve`` (max_indentation_um,
     contact_method, contact_window_um, chi_limit, baseline_degree, loss)."""
-    context = map_context(path, roi_dir)
+    context = map_context(path, roi_dir) if context is None else context
     group, info, labels = context["group"], context["info"], context["labels"]
     rows = {model: [] for model in models}
     for index, curve in enumerate(group):

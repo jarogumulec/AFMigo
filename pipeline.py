@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
@@ -46,9 +47,14 @@ def run_dir(project: pj.Project) -> Path:
 
 
 def _fit_job(job):
-    path, roi_dir, radius, models, segment, condition, options, out_dir = job
+    path, roi_dir, radius, models, segment, condition, options, out_dir, cache = job
+    context = fitting.map_context(Path(path), Path(roi_dir))
+    # The height preview is computed here anyway; storing it spares the GUI reading the raw map
+    # again when the results are loaded (minutes for a large map, issue #8).
+    if not Path(cache).exists():
+        store_preview(Path(cache), context["height"], context["acquired"])
     rows = fitting.fit_map(Path(path), Path(roi_dir), radius, tuple(models), segment=segment,
-                       condition_name=condition, **options)
+                           condition_name=condition, context=context, **options)
     warning = ""
     for model, model_rows in rows.items():
         folder = Path(out_dir) / segment / model
@@ -106,7 +112,8 @@ def process(project: pj.Project, jobs=None, force=False, progress=None) -> Path:
     state.update({"code_version": code_version(), "fit": {k: fit[k] for k in pj.FIT_KEYS}})
     run.mkdir(parents=True, exist_ok=True)
     job_list = [(str(project.raw_dir / f), str(project.roi_dir), float(tips.loc[f, "radius_um"]), fit["models"],
-                 fit["segment"], project.settings["maps"][f], options, str(run)) for f in pending]
+                 fit["segment"], project.settings["maps"][f], options, str(run),
+                 str(preview_cache_path(project, f))) for f in pending]
     state.setdefault("map_errors", {})
     state.setdefault("map_warnings", {})
     for f in pending:
@@ -343,14 +350,32 @@ def nucleus_zone(project: pj.Project, file: str, diameter_um: float) -> pd.DataF
     return pd.DataFrame(rows)
 
 
+def preview_cache_path(project: pj.Project, file: str) -> Path:
+    return project.root / "cache" / f"{Path(file).stem}_preview.npz"
+
+
+def store_preview(cache: Path, height, acquired):
+    """Write atomically: a crash or a killed program never leaves a half-written cache file."""
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_name(f"{cache.stem}.{uuid.uuid4().hex}.tmp.npz")  # unique: two loads may write at once
+    np.savez_compressed(tmp, height=height, acquired=acquired)
+    try:
+        tmp.replace(cache)
+    except PermissionError:  # Windows: another thread stored and opened the same preview meanwhile
+        tmp.unlink(missing_ok=True)
+        if not cache.exists():
+            raise
+
+
 def cached_preview(project: pj.Project, file: str, group=None):
-    """End-of-approach height preview, cached in afm_project/cache/ (reading all curves takes seconds)."""
+    """End-of-approach height preview, cached in afm_project/cache/ (reading all curves takes seconds,
+    minutes for a large map); written by ``process`` or when first needed."""
     import afmformats as af
 
-    cache = project.root / "cache" / f"{Path(file).stem}_preview.npz"
+    cache = preview_cache_path(project, file)
     if cache.exists():
-        stored = np.load(cache)
-        return stored["height"], stored["acquired"]
+        with np.load(cache) as stored:  # closed at once: an open file cannot be replaced on Windows
+            return stored["height"], stored["acquired"]
     own_group = group is None
     group = af.AFMGroup(str(project.raw_dir / file)) if own_group else group
     height, acquired = fitting.preview(group, fitting.map_info(group))
@@ -358,8 +383,7 @@ def cached_preview(project: pj.Project, file: str, group=None):
         import gc
         del group
         gc.collect()  # afmformats keeps the JPK file open until collected; Windows would lock it
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(cache, height=height, acquired=acquired)
+    store_preview(cache, height, acquired)
     return height, acquired
 
 

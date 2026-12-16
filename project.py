@@ -36,10 +36,9 @@ PROJECT_DIR = "afm_project"
 SETTINGS_FILE = "project.json"
 MAPS_FILE = "maps.csv"
 SCHEMA_VERSION = 1
-CODE_VERSION = "0.4.0"
-CODE_VERSION_NOTE = ("pre-release for testing, 2026-12-03: cell tables per region (whole cell, evaluable, nucleus, "
-                     "cytoplasm), nucleus zone estimate can be switched off, mean indentation and R², export report "
-                     "to a chosen folder, settings saved when processing; fitting unchanged")
+CODE_VERSION = "0.4.1"
+CODE_VERSION_NOTE = ("pre-release for testing, 2026-12-16: results load in the background (a project with large "
+                     "maps froze the window when opened), processing stores the height previews; fitting unchanged")
 HERTZ_MODELS = ("Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
 CONTROL_NAMES = ("dmso", "ctrl", "ctlr", "control", "kontrola", "untreated")
 MODELS = ("DMT", "JKR", "Hertz", "Hertz_BEC", "Hertz_BEC_Dimitriadis")
